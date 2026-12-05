@@ -39,10 +39,8 @@
   "models/text_encoders/qwen3vl_8b_int8_convrot.safetensors": 9350798360,
   "models/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors": 9384670680,
   "models/text_encoders/t5-v1_1-xxl-encoder-Q5_K_M.gguf": 3386856640,
-  "models/upscale_models/4x_NMKD-Superscale-SP_178000_G.pth": 66958607,
-  "models/upscale_models/OmniSR_X2_DIV2K.safetensors": 1655992,
-  "models/upscale_models/OmniSR_X3_DIV2K.safetensors": 1673302,
-  "models/upscale_models/OmniSR_X4_DIV2K.safetensors": 1697536,
+  "models/upscale_models/2x_DF2K_Redux_RealPLKSRLayerNorm_450k_fp16.safetensors": 14769608,
+  "models/upscale_models/4x_DF2K_Redux_RealPLKSRLayerNorm_50k_fp16.safetensors": 14811152,
   "models/vae/flux2-vae.safetensors": 336211292,
   "models/vae/flux_vae.safetensors": 335304388,
   "models/vae/minimax_h3_image_vae_fp16.safetensors": 1168505312,
@@ -59,10 +57,8 @@
     "models/inpaint/MAT_Places512_G_fp16.safetensors",
     "models/ipadapter/ip-adapter_sd15.safetensors",
     "models/loras/Hyper-SD15-8steps-CFG-lora.safetensors",
-    "models/upscale_models/4x_NMKD-Superscale-SP_178000_G.pth",
-    "models/upscale_models/OmniSR_X2_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X3_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X4_DIV2K.safetensors"
+    "models/upscale_models/2x_DF2K_Redux_RealPLKSRLayerNorm_450k_fp16.safetensors",
+    "models/upscale_models/4x_DF2K_Redux_RealPLKSRLayerNorm_50k_fp16.safetensors"
    ],
    "checkpoints": [
     "models/checkpoints/dreamshaper_8.safetensors",
@@ -77,10 +73,8 @@
     "models/inpaint/inpaint_v26.fooocus.patch",
     "models/ipadapter/ip-adapter_sdxl_vit-h.safetensors",
     "models/loras/Hyper-SDXL-8steps-CFG-lora.safetensors",
-    "models/upscale_models/4x_NMKD-Superscale-SP_178000_G.pth",
-    "models/upscale_models/OmniSR_X2_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X3_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X4_DIV2K.safetensors"
+    "models/upscale_models/2x_DF2K_Redux_RealPLKSRLayerNorm_450k_fp16.safetensors",
+    "models/upscale_models/4x_DF2K_Redux_RealPLKSRLayerNorm_50k_fp16.safetensors"
    ],
    "checkpoints": [
     "models/checkpoints/RealVisXL_V5.0_fp16.safetensors",
@@ -90,10 +84,8 @@
   "illu": {
    "files": [
     "models/inpaint/MAT_Places512_G_fp16.safetensors",
-    "models/upscale_models/4x_NMKD-Superscale-SP_178000_G.pth",
-    "models/upscale_models/OmniSR_X2_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X3_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X4_DIV2K.safetensors"
+    "models/upscale_models/2x_DF2K_Redux_RealPLKSRLayerNorm_450k_fp16.safetensors",
+    "models/upscale_models/4x_DF2K_Redux_RealPLKSRLayerNorm_50k_fp16.safetensors"
    ],
    "checkpoints": [
     "models/checkpoints/NoobAI-XL-Vpred-v1.0.safetensors",
@@ -106,10 +98,8 @@
     "models/loras/FLUX.1-Turbo-Alpha.safetensors",
     "models/text_encoders/clip_l.safetensors",
     "models/text_encoders/t5-v1_1-xxl-encoder-Q5_K_M.gguf",
-    "models/upscale_models/4x_NMKD-Superscale-SP_178000_G.pth",
-    "models/upscale_models/OmniSR_X2_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X3_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X4_DIV2K.safetensors",
+    "models/upscale_models/2x_DF2K_Redux_RealPLKSRLayerNorm_450k_fp16.safetensors",
+    "models/upscale_models/4x_DF2K_Redux_RealPLKSRLayerNorm_50k_fp16.safetensors",
     "models/vae/flux_vae.safetensors"
    ],
    "checkpoints": []
@@ -119,10 +109,8 @@
     "models/inpaint/MAT_Places512_G_fp16.safetensors",
     "models/loras/flux-2-klein-4B-outpaint-lora.safetensors",
     "models/text_encoders/Qwen3-4B-Q4_K_M.gguf",
-    "models/upscale_models/4x_NMKD-Superscale-SP_178000_G.pth",
-    "models/upscale_models/OmniSR_X2_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X3_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X4_DIV2K.safetensors",
+    "models/upscale_models/2x_DF2K_Redux_RealPLKSRLayerNorm_450k_fp16.safetensors",
+    "models/upscale_models/4x_DF2K_Redux_RealPLKSRLayerNorm_50k_fp16.safetensors",
     "models/vae/flux2-vae.safetensors"
    ],
    "checkpoints": [
@@ -133,10 +121,8 @@
    "files": [
     "models/inpaint/MAT_Places512_G_fp16.safetensors",
     "models/text_encoders/Qwen3-4B-Q4_K_M.gguf",
-    "models/upscale_models/4x_NMKD-Superscale-SP_178000_G.pth",
-    "models/upscale_models/OmniSR_X2_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X3_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X4_DIV2K.safetensors",
+    "models/upscale_models/2x_DF2K_Redux_RealPLKSRLayerNorm_450k_fp16.safetensors",
+    "models/upscale_models/4x_DF2K_Redux_RealPLKSRLayerNorm_50k_fp16.safetensors",
     "models/vae/flux_vae.safetensors"
    ],
    "checkpoints": [
@@ -147,10 +133,8 @@
    "files": [
     "models/inpaint/MAT_Places512_G_fp16.safetensors",
     "models/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
-    "models/upscale_models/4x_NMKD-Superscale-SP_178000_G.pth",
-    "models/upscale_models/OmniSR_X2_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X3_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X4_DIV2K.safetensors",
+    "models/upscale_models/2x_DF2K_Redux_RealPLKSRLayerNorm_450k_fp16.safetensors",
+    "models/upscale_models/4x_DF2K_Redux_RealPLKSRLayerNorm_50k_fp16.safetensors",
     "models/vae/qwen_image_vae.safetensors"
    ],
    "checkpoints": [
@@ -162,10 +146,8 @@
    "files": [
     "models/inpaint/MAT_Places512_G_fp16.safetensors",
     "models/text_encoders/qwen3vl_8b_int8_convrot.safetensors",
-    "models/upscale_models/4x_NMKD-Superscale-SP_178000_G.pth",
-    "models/upscale_models/OmniSR_X2_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X3_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X4_DIV2K.safetensors",
+    "models/upscale_models/2x_DF2K_Redux_RealPLKSRLayerNorm_450k_fp16.safetensors",
+    "models/upscale_models/4x_DF2K_Redux_RealPLKSRLayerNorm_50k_fp16.safetensors",
     "models/vae/qwen_image_2.1_vae_bf16.safetensors"
    ],
    "checkpoints": [
@@ -177,10 +159,8 @@
    "files": [
     "models/inpaint/MAT_Places512_G_fp16.safetensors",
     "models/text_encoders/qwen3vl_4b_int8_convrot.safetensors",
-    "models/upscale_models/4x_NMKD-Superscale-SP_178000_G.pth",
-    "models/upscale_models/OmniSR_X2_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X3_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X4_DIV2K.safetensors",
+    "models/upscale_models/2x_DF2K_Redux_RealPLKSRLayerNorm_450k_fp16.safetensors",
+    "models/upscale_models/4x_DF2K_Redux_RealPLKSRLayerNorm_50k_fp16.safetensors",
     "models/vae/qwen_image_vae.safetensors"
    ],
    "checkpoints": [
@@ -192,10 +172,8 @@
    "files": [
     "models/inpaint/MAT_Places512_G_fp16.safetensors",
     "models/text_encoders/qwen3.5_9b_int8_convrot.safetensors",
-    "models/upscale_models/4x_NMKD-Superscale-SP_178000_G.pth",
-    "models/upscale_models/OmniSR_X2_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X3_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X4_DIV2K.safetensors",
+    "models/upscale_models/2x_DF2K_Redux_RealPLKSRLayerNorm_450k_fp16.safetensors",
+    "models/upscale_models/4x_DF2K_Redux_RealPLKSRLayerNorm_50k_fp16.safetensors",
     "models/vae/flux2-vae.safetensors"
    ],
    "checkpoints": [
@@ -206,10 +184,8 @@
    "files": [
     "models/inpaint/MAT_Places512_G_fp16.safetensors",
     "models/text_encoders/qwen3vl_4b_int8_convrot.safetensors",
-    "models/upscale_models/4x_NMKD-Superscale-SP_178000_G.pth",
-    "models/upscale_models/OmniSR_X2_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X3_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X4_DIV2K.safetensors",
+    "models/upscale_models/2x_DF2K_Redux_RealPLKSRLayerNorm_450k_fp16.safetensors",
+    "models/upscale_models/4x_DF2K_Redux_RealPLKSRLayerNorm_50k_fp16.safetensors",
     "models/vae/flux2-vae.safetensors"
    ],
    "checkpoints": [
@@ -221,10 +197,8 @@
    "files": [
     "models/inpaint/MAT_Places512_G_fp16.safetensors",
     "models/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-    "models/upscale_models/4x_NMKD-Superscale-SP_178000_G.pth",
-    "models/upscale_models/OmniSR_X2_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X3_DIV2K.safetensors",
-    "models/upscale_models/OmniSR_X4_DIV2K.safetensors",
+    "models/upscale_models/2x_DF2K_Redux_RealPLKSRLayerNorm_450k_fp16.safetensors",
+    "models/upscale_models/4x_DF2K_Redux_RealPLKSRLayerNorm_50k_fp16.safetensors",
     "models/vae/minimax_h3_image_vae_fp16.safetensors"
    ],
    "checkpoints": [

@@ -690,6 +690,49 @@ class ComfyWorkflow:
             "TextEncodeQwenImageEdit", 1, clip=clip, vae=vae, image=image, prompt=prompt
         )
 
+    def text_encode_moss_image_edit(
+        self,
+        clip: Output,
+        vae: Output | None,
+        images: list[Output],
+        prompt: str | Output,
+        edit_format="ai-toolkit",
+    ):
+        args = {f"images.image_{i}": image for i, image in enumerate(images)}
+        return self.add(
+            "TextEncodeMOSSImageEdit",
+            1,
+            clip=clip,
+            prompt=prompt,
+            vae=vae,
+            edit_format=edit_format,
+            image_strength=1.0,
+            **args,
+        )
+
+    def moss_image_control(
+        self,
+        cond: ConditioningOutput,
+        vae: Output,
+        color_map: Output | None,
+        depth_map: Output | None,
+        strength: float,
+        range: tuple[float, float],
+    ):
+        maps = {"color_map": color_map, "depth_map": depth_map}
+        positive, negative = self.add(
+            "MOSSImageControl",
+            2,
+            positive=cond.positive,
+            negative=cond.negative,
+            vae=vae,
+            strength=strength,
+            start_percent=range[0],
+            end_percent=range[1],
+            **{k: v for k, v in maps.items() if v is not None},
+        )
+        return ConditioningOutput(positive, negative)
+
     def text_encode_qwen_image_edit_plus(
         self, clip: Output, vae: Output | None, images: list[Output], prompt: str | Output
     ):

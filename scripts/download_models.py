@@ -65,6 +65,7 @@ def list_models(
     h3=False,
     ph3=False,
     upscalers=False,
+    tools=False,
     checkpoints=None,
     controlnet=False,
     prefetch=False,
@@ -139,6 +140,8 @@ def list_models(
     if flux or all:
         lora = ResourceKind.lora
         models.update([m for m in optional_models if m.kind is lora and m.arch is Arch.flux])
+    if tools or all:  # eg. background removal
+        models.update([m for m in optional_models if m.kind is ResourceKind.background_removal])
     if prefetch or all:
         models.update(resources.prefetch_models)
     if deprecated:
@@ -330,6 +333,7 @@ if __name__ == "__main__":
     parser.add_argument("--controlnet", action="store_true", help="download ControlNet models for selected workloads")
     parser.add_argument("--checkpoint", action="append", choices=checkpoint_names, dest="checkpoint_list", help="download a specific checkpoint (can specify multiple times)")
     parser.add_argument("--upscalers", action="store_true", help="download additional upscale models")
+    parser.add_argument("--tools", action="store_true", help="download tool models (background removal)")
     parser.add_argument("--prefetch", action="store_true", help="download models which would be automatically downloaded on first use")
     parser.add_argument("--deprecated", action="store_true", help="download old models which will be removed in the near future")
     parser.add_argument("--retry-attempts", type=int, default=5, metavar="N", help="number of retry attempts for downloading a model")
@@ -387,6 +391,7 @@ if __name__ == "__main__":
         h3=args.h3,
         ph3=args.ph3,
         upscalers=args.upscalers,
+        tools=args.tools,
         checkpoints=checkpoints,
         controlnet=args.controlnet,
         prefetch=args.prefetch,

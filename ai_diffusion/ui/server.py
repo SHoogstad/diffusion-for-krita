@@ -10,7 +10,7 @@ from .. import eventloop, util
 from ..backend import resources, server
 from ..backend.comfy_client import ComfyClient
 from ..backend.network import DownloadProgress
-from ..backend.resources import CustomNode, ModelResource, ResourceId
+from ..backend.resources import CustomNode, ModelResource, ResourceId, ResourceKind
 from ..backend.server import Server, ServerBackend, ServerState
 from ..localization import translate as _
 from ..model.connection import ConnectionState
@@ -353,6 +353,12 @@ class CustomPackageTab(QWidget):
                 is_checkable=True,
                 parent=self,
             ),
+            "tools": PackageGroupWidget(
+                _("Tools"),
+                [m for m in optional_models if m.kind is ResourceKind.background_removal],
+                is_checkable=True,
+                parent=self,
+            ),
             "sd15": PackageGroupWidget(
                 _("Stable Diffusion 1.5 models"),
                 [m for m in optional_models if m.arch is Arch.sd15],
@@ -397,7 +403,7 @@ class CustomPackageTab(QWidget):
             ),
         }
 
-        for group in ["upscalers", "sd15", "sdxl", "illu", "flux", "flux2", "zimage"]:
+        for group in ["upscalers", "tools", "sd15", "sdxl", "illu", "flux", "flux2", "zimage"]:
             self._packages[group].changed.connect(self._change_models)
             layout.addWidget(self._packages[group])
 

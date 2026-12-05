@@ -5,11 +5,11 @@ from types import SimpleNamespace
 import pytest
 
 from ai_diffusion.backend import workflow
-from ai_diffusion.backend.api import ConditioningInput, RegionInput, WorkflowKind
+from ai_diffusion.backend.api import ConditioningInput, ControlInput, RegionInput, WorkflowKind
 from ai_diffusion.backend.client import CheckpointInfo, ClientModels
-from ai_diffusion.backend.comfy_client import ComfyClient
+from ai_diffusion.backend.comfy_client import ComfyClient, _find_loras
 from ai_diffusion.backend.comfy_workflow import ComfyObjectInfo
-from ai_diffusion.backend.resources import ResourceKind, UpscalerName, resource_id
+from ai_diffusion.backend.resources import ControlMode, ResourceKind, UpscalerName, resource_id
 from ai_diffusion.files import FileCollection, FileLibrary
 from ai_diffusion.image import Bounds, Extent, Image
 from ai_diffusion.settings import PerformanceSettings
@@ -226,3 +226,218 @@ def test_fibo2_edit_large_canvas_workflow():
     ]
     assert scales, "result should be scaled back up to the canvas"
     assert decoded
+
+
+# MOSS-Image control: the official color/depth adapter and the edit-style control LoRAs
+
+square = Extent(1024, 1024)
+
+moss_control_loras = {
+    "color_depth": "moss/moss_image_color_depth_control.safetensors",
+    ControlMode.canny_edge: "moss/moss_image_sft_canny_control_lora.safetensors",
+    ControlMode.depth: "moss/moss_image_sft_depth_control_lora.safetensors",
+    ControlMode.pose: "moss/moss_image_sft_pose_control_lora.safetensors",
+    ControlMode.scribble: "moss/moss_image_sft_scribble_control_lora.safetensors",
+}
+
+
+def moss_models(*keys: ControlMode | str, control_node=True):
+    models = client_models(Arch.moss)
+    if control_node:  # MOSSImageControl, ComfyUI 0.46
+        models.node_inputs.nodes["MOSSImageControl"] = {"input": {"required": {}}}
+    found = _find_loras([moss_control_loras[k] for k in keys])
+    models.resources.update({k: v for k, v in found.items() if v})
+    return models
+
+
+def create_moss(
+    cond: ConditioningInput,
+    models: ClientModels,
+    kind=WorkflowKind.generate,
+    canvas: Image | Extent = square,
+):
+    style = Style(Path("default.json"))
+    style.checkpoints = [checkpoints[Arch.moss]]
+    style.cfg_scale = 3.0
+    files = FileLibrary(FileCollection(), FileCollection())
+    perf = PerformanceSettings()
+    job = workflow.prepare(kind, canvas, cond, style, 1, models, files, perf, strength=1.0)
+    return workflow.create(job, models).root
+
+
+def source(nodes: dict, link):
+    return nodes[link[0]]
+
+
+def control_image(extent=square):
+    return Image.create(extent, fill=0)
+
+
+def test_moss_control_models_found():
+    models = moss_models("color_depth", ControlMode.canny_edge, ControlMode.depth)
+    md = workflow.ModelDict(models, ResourceKind.controlnet, Arch.moss)
+    adapter = moss_control_loras["color_depth"]
+    # the official adapter takes depth and segmentation, before the depth control LoRA
+    assert md.find_control(ControlMode.depth) == adapter
+    assert md.find_control(ControlMode.segmentation) == adapter
+    assert md.find_control(ControlMode.canny_edge) == moss_control_loras[ControlMode.canny_edge]
+    assert md.find_control(ControlMode.pose) is None
+    # without the adapter the depth control LoRA is used
+    md = workflow.ModelDict(moss_models(ControlMode.depth), ResourceKind.controlnet, Arch.moss)
+    assert md.find_control(ControlMode.depth) == moss_control_loras[ControlMode.depth]
+    assert md.moss_adapter(ControlMode.depth) is None
+    # an older ComfyUI without the MOSSImageControl node uses the control LoRA
+    models = moss_models("color_depth", ControlMode.depth, control_node=False)
+    md = workflow.ModelDict(models, ResourceKind.controlnet, Arch.moss)
+    assert md.find_control(ControlMode.depth) == moss_control_loras[ControlMode.depth]
+    assert md.find_control(ControlMode.segmentation) is None
+    # soft edge uses the scribble LoRA (trained on HED soft edges)
+    md = workflow.ModelDict(moss_models(ControlMode.scribble), ResourceKind.controlnet, Arch.moss)
+    assert md.find_control(ControlMode.soft_edge) == moss_control_loras[ControlMode.scribble]
+
+
+def test_moss_depth_adapter():
+    cond = ConditioningInput("a castle on a hill")
+    cond.control = [ControlInput(ControlMode.depth, control_image(), 0.8, (0.0, 0.6))]
+    nodes = create_moss(cond, moss_models("color_depth", ControlMode.depth))
+
+    loras = find(nodes, "LoraLoaderModelOnly")
+    assert [n["inputs"]["lora_name"] for n in loras] == [moss_control_loras["color_depth"]]
+    assert loras[0]["inputs"]["strength_model"] == pytest.approx(1.0)
+    control = find(nodes, "MOSSImageControl")
+    assert len(control) == 1
+    inputs = control[0]["inputs"]
+    assert inputs["strength"] == pytest.approx(0.8)
+    assert (inputs["start_percent"], inputs["end_percent"]) == (0.0, 0.6)
+    assert "depth_map" in inputs and "color_map" not in inputs
+    assert source(nodes, inputs["positive"])["class_type"] == "CLIPTextEncode"
+    assert len(find(nodes, "TextEncodeMOSSImageEdit")) == 0
+    # the sampler gets the conditioning with the maps
+    sampler = find(nodes, "SamplerCustomAdvanced")[0]["inputs"]
+    guider = source(nodes, sampler["guider"])["inputs"]
+    assert source(nodes, guider["positive"])["class_type"] == "MOSSImageControl"
+
+
+def test_moss_depth_and_color_map_share_the_adapter():
+    cond = ConditioningInput("a castle on a hill")
+    cond.control = [
+        ControlInput(ControlMode.depth, control_image(), 1.0, (0.0, 0.5)),
+        ControlInput(ControlMode.segmentation, control_image(), 0.6, (0.1, 0.8)),
+    ]
+    nodes = create_moss(cond, moss_models("color_depth"))
+    control = find(nodes, "MOSSImageControl")
+    assert len(control) == 1
+    inputs = control[0]["inputs"]
+    assert "depth_map" in inputs and "color_map" in inputs
+    assert inputs["strength"] == pytest.approx(1.0)
+    assert (inputs["start_percent"], inputs["end_percent"]) == (0.0, 0.8)
+    assert len(find(nodes, "LoraLoaderModelOnly")) == 1
+
+
+def test_moss_canny_control_lora():
+    cond = ConditioningInput("a sports car", negative="blurry")
+    cond.control = [ControlInput(ControlMode.canny_edge, control_image(), 0.9)]
+    nodes = create_moss(cond, moss_models("color_depth", ControlMode.canny_edge))
+
+    loras = find(nodes, "LoraLoaderModelOnly")
+    assert [n["inputs"]["lora_name"] for n in loras] == [moss_control_loras[ControlMode.canny_edge]]
+    assert loras[0]["inputs"]["strength_model"] == pytest.approx(0.9)
+    assert len(find(nodes, "MOSSImageControl")) == 0
+
+    encodes = find(nodes, "TextEncodeMOSSImageEdit")
+    assert sorted(n["inputs"]["prompt"] for n in encodes) == ["a sports car", "blurry"]
+    for encode in encodes:
+        inputs = encode["inputs"]
+        assert inputs["edit_format"] == "ai-toolkit"
+        assert source(nodes, inputs["vae"])["class_type"] == "VAELoader"
+        # canvas control layers have black lines on white, the LoRA wants white on black
+        assert source(nodes, inputs["images.image_0"])["class_type"] == "ImageInvert"
+    assert not any(n["inputs"].get("text") == "a sports car" for n in find(nodes, "CLIPTextEncode"))
+
+
+def test_moss_depth_control_lora_without_adapter():
+    cond = ConditioningInput("a forest")
+    cond.control = [ControlInput(ControlMode.depth, control_image())]
+    nodes = create_moss(cond, moss_models(ControlMode.depth))
+    assert len(find(nodes, "MOSSImageControl")) == 0
+    encode = find(nodes, "TextEncodeMOSSImageEdit")[0]["inputs"]
+    assert source(nodes, encode["images.image_0"])["class_type"] != "ImageInvert"
+    assert find(nodes, "LoraLoaderModelOnly")[0]["inputs"]["lora_name"].endswith(
+        "depth_control_lora.safetensors"
+    )
+
+
+def test_moss_control_lora_and_adapter_together():
+    cond = ConditioningInput("a dancer")
+    cond.control = [
+        ControlInput(ControlMode.pose, control_image()),
+        ControlInput(ControlMode.depth, control_image()),
+    ]
+    nodes = create_moss(cond, moss_models("color_depth", ControlMode.pose))
+    names = [n["inputs"]["lora_name"] for n in find(nodes, "LoraLoaderModelOnly")]
+    assert sorted(names) == sorted([
+        moss_control_loras[ControlMode.pose],
+        moss_control_loras["color_depth"],
+    ])
+    assert len(find(nodes, "TextEncodeMOSSImageEdit")) == 2  # positive and (empty) negative
+    assert len(find(nodes, "MOSSImageControl")) == 1
+
+
+def test_moss_two_control_loras_fail():
+    cond = ConditioningInput("a dancer")
+    cond.control = [
+        ControlInput(ControlMode.pose, control_image()),
+        ControlInput(ControlMode.canny_edge, control_image()),
+    ]
+    with pytest.raises(RuntimeError, match="cannot be used together"):
+        create_moss(cond, moss_models(ControlMode.pose, ControlMode.canny_edge))
+
+
+def test_moss_control_model_missing():
+    cond = ConditioningInput("a dancer")
+    cond.control = [ControlInput(ControlMode.normal, control_image())]
+    with pytest.raises(RuntimeError, match="not found"):
+        create_moss(cond, moss_models("color_depth"))
+
+
+def test_moss_control_lora_with_regions():
+    canvas = Extent(1024, 1024)
+    cond = ConditioningInput("a street at night")
+    cond.regions = [
+        RegionInput(rect_mask(canvas, (0, 0, 1024, 1024)), Bounds(0, 0, 1024, 1024), "street"),
+        RegionInput(
+            rect_mask(canvas, (0, 0, 512, 1024)), Bounds(0, 0, 512, 1024), "fox", caption="a fox"
+        ),
+    ]
+    cond.regions[1].control = [ControlInput(ControlMode.canny_edge, control_image())]
+    nodes = create_moss(cond, moss_models(ControlMode.canny_edge))
+    encode = find(nodes, "TextEncodeMOSSImageEdit")[0]["inputs"]
+    layout = json.loads(encode["prompt"])  # region boxes still become the layout prompt
+    assert layout["items"][0]["caption"] == "a fox"
+
+
+def test_moss_control_lora_map_at_generation_size():
+    # large canvases are generated smaller first: the map must have the size of that pass
+    canvas = Extent(3072, 3072)
+    cond = ConditioningInput("a mountain")
+    cond.control = [ControlInput(ControlMode.pose, control_image(canvas))]
+    nodes = create_moss(cond, moss_models(ControlMode.pose), canvas=canvas)
+    latent = find(nodes, "EmptyFlux2LatentImage")[0]["inputs"]
+    encode = find(nodes, "TextEncodeMOSSImageEdit")[0]["inputs"]
+    image = source(nodes, encode["images.image_0"])
+    assert (latent["width"], latent["height"]) != (canvas.width, canvas.height)
+    assert image["class_type"] == "HintImageEnchance"  # how control images are scaled
+    size = (image["inputs"]["image_gen_width"], image["inputs"]["image_gen_height"])
+    assert size == (latent["width"], latent["height"])
+
+
+def test_moss_control_lora_refine():
+    cond = ConditioningInput("a watercolor city")
+    cond.control = [ControlInput(ControlMode.scribble, control_image())]
+    nodes = create_moss(
+        cond, moss_models(ControlMode.scribble), WorkflowKind.refine, control_image()
+    )
+    assert len(find(nodes, "TextEncodeMOSSImageEdit")) == 2
+    assert find(nodes, "LoraLoaderModelOnly")[0]["inputs"]["lora_name"].endswith(
+        "scribble_control_lora.safetensors"
+    )

@@ -543,16 +543,32 @@ def encode_prompt(
     regions: Output | None,
     image: Output | None = None,
     tiled_vae: bool = False,
+    models: ModelDict | None = None,
+    shape: Extent | ImageReshape = no_reshape,
+    control: list[Control] | None = None,
 ):
     """Runs text and image encoder (VLM) to produce embeddings from prompt and reference images.
     Returns positive/negative conditioning, and sometimes the VAE-encoded `image` for reuse.
+    `models`, `shape` and `control` (default: all control layers) are for MOSS-Image control
+    LoRAs, whose control map is a picture for the text encoder at the size of the output.
     """
     arch = clip.arch
     ref_images = [image] if cond.edit_reference and image is not None else []
     ref_images += [c.image.load(w) for c in cond.all_control if c.mode.is_ip_adapter]
+    control_layers = cond.all_control if control is None else control
+    moss_control = moss_edit_control(control_layers, models) if models else []
 
     if len(cond.regions) <= 1 or all(len(r.loras) == 0 for r in cond.regions):
-        if arch is Arch.qwen2:
+        if moss_control:
+            images = [moss_control_image(w, c, shape) for c, _ in moss_control]
+            text = cond.positive.prepare(w, cond.style_prompt)
+            positive = w.text_encode_moss_image_edit(clip.model, vae, images, text)
+            negative = positive
+            if cond.negative:
+                text = cond.negative.prepare(w)
+                negative = w.text_encode_moss_image_edit(clip.model, vae, images, text)
+            return ConditioningOutput(positive, negative), None
+        elif arch is Arch.qwen2:
             positive = cond.positive.prepare(w, cond.style_prompt)
             negative = cond.negative.prepare(w) if cond.negative else ""
             # The node keeps references at full size, which can make the sequence 40k+ tokens
@@ -709,6 +725,78 @@ def apply_layout_prompt(cond: Conditioning, shape: Extent | ImageReshape):
     cond.style_prompt = ""
 
 
+def moss_edit_control(control_layers: list[Control], models: ModelDict):
+    """MOSS-Image control LoRAs which were trained as edit LoRAs: the control map goes to the text
+    encoder as a reference picture. Layers read by the color/depth adapter are not included."""
+    if models.arch is not Arch.moss:
+        return []
+    result: list[tuple[Control, str]] = []
+    for control in control_layers:
+        if control.mode.is_control_net and not models.moss_adapter(control.mode):
+            if lora := models.lora.find(control.mode):
+                result.append((control, lora))
+    return result
+
+
+def moss_control_image(w: ComfyWorkflow, control: Control, shape: Extent | ImageReshape):
+    image = control.image.load(w, shape)
+    if control.mode.is_lines:  # trained on white lines on a black background
+        image = w.invert_image(image)
+    return image
+
+
+def apply_moss_control(
+    w: ComfyWorkflow,
+    model: Output,
+    prompt: ConditioningOutput,
+    control_layers: list[Control],
+    shape: Extent | ImageReshape,
+    vae: Output,
+    models: ModelDict,
+):
+    """Control layers for MOSS-Image. Depth and segmentation (flat color region) maps use MOSS's
+    color/depth adapter if it is installed. Other modes use control LoRAs which take the map as
+    a reference picture (added by `encode_prompt`), only one of them at a time."""
+    edit = moss_edit_control(control_layers, models)
+    if len(edit) > 1:
+        raise RuntimeError(
+            _("The following control layers cannot be used together:")
+            + " "
+            + ", ".join(c.mode.text for c, _l in edit)
+        )
+    for control, lora in edit:
+        model = w.load_lora_model(model, lora, control.strength)
+
+    maps: dict[ControlMode, Control] = {}
+    for control in control_layers:
+        if not control.mode.is_control_net or any(control is c for c, _l in edit):
+            continue
+        if models.moss_adapter(control.mode) is None:
+            raise RuntimeError(f"ControlNet model not found for mode {control.mode}")
+        if control.mode in maps:
+            raise RuntimeError(
+                _("The following control layers cannot be used together:")
+                + f" {control.mode.text}, {control.mode.text}"
+            )
+        maps[control.mode] = control
+
+    if maps:
+        adapter = ensure(models.moss_adapter(next(iter(maps))))
+        model = w.load_lora_model(model, adapter, 1.0)  # the strength is set on the maps
+        color, depth = maps.get(ControlMode.segmentation), maps.get(ControlMode.depth)
+        strength = max(c.strength for c in maps.values())
+        range = (min(c.range[0] for c in maps.values()), max(c.range[1] for c in maps.values()))
+        prompt = w.moss_image_control(
+            prompt,
+            vae,
+            color.image.load(w, shape) if color else None,
+            depth.image.load(w, shape) if depth else None,
+            strength,
+            range,
+        )
+    return model, prompt
+
+
 def apply_control(
     w: ComfyWorkflow,
     model: Output,
@@ -718,6 +806,9 @@ def apply_control(
     vae: Output,
     models: ModelDict,
 ):
+    if models.arch is Arch.moss:
+        return apply_moss_control(w, model, prompt, control_layers, shape, vae, models)
+
     patches = models.model_patch
     models = models.control
     control_lora: ControlMode | None = None
@@ -899,7 +990,7 @@ def scale(
     else:
         assert mode is ScaleMode.upscale_fast
         ratio = target.pixel_count / extent.pixel_count
-        factor = max(2, min(4, math.ceil(math.sqrt(ratio))))
+        factor = math.sqrt(ratio)
         upscale_model = w.load_upscale_model(models.upscale[UpscalerName.fast_x(factor)])
         image = w.upscale_image(upscale_model, image)
         return w.scale_image(image, target)
@@ -946,11 +1037,8 @@ def scale_refine_and_decode(
     model, regions = apply_attention_mask(w, model, cond, clip, extent.desired)
     model = apply_regional_ip_adapter(w, model, cond.regions, extent.desired, models)
 
-    if mode is ScaleMode.upscale_small:
-        upscaler = models.upscale[UpscalerName.fast_2x]
-    else:
-        assert mode is ScaleMode.upscale_quality
-        upscaler = models.upscale[UpscalerName.default]
+    factor = Extent.ratio(extent.desired, extent.initial)
+    upscaler = models.upscale[UpscalerName.fast_x(factor)]
 
     upscale_model = w.load_upscale_model(upscaler)
     decoded = vae_decode(w, vae, latent, tiled_vae)
@@ -958,7 +1046,9 @@ def scale_refine_and_decode(
     upscale = w.scale_image(upscale, extent.desired)
     params = _sampler_params(sampling, extent.desired, strength=0.4)
 
-    prompt, new_latent = encode_prompt(w, cond, clip, vae, regions, upscale, tiled_vae)
+    prompt, new_latent = encode_prompt(
+        w, cond, clip, vae, regions, upscale, tiled_vae, models, extent.desired
+    )
     new_latent = new_latent or vae_encode(w, vae, upscale, tiled_vae)
     model, prompt = apply_control(w, model, prompt, cond.all_control, extent.desired, vae, models)
     result = w.sampler_custom_advanced(model, prompt, new_latent, arch, **params)
@@ -997,7 +1087,9 @@ def generate(
     model, regions = apply_attention_mask(w, model, cond, clip, extent.initial)
     model = apply_regional_ip_adapter(w, model, cond.regions, extent.initial, models)
     latent = w.empty_latent_image(extent.initial, models.arch, misc.batch_count)
-    prompt, _ = encode_prompt(w, cond, clip, vae, regions, None, checkpoint.tiled_vae)
+    prompt, _ = encode_prompt(
+        w, cond, clip, vae, regions, None, checkpoint.tiled_vae, models, extent.initial
+    )
     model, prompt = apply_control(w, model, prompt, cond.all_control, extent.initial, vae, models)
     sample_params = _sampler_params(sampling, extent.initial)
     out_latent = w.sampler_custom_advanced(model, prompt, latent, models.arch, **sample_params)
@@ -1179,7 +1271,9 @@ def inpaint(
 
     model = apply_ip_adapter(w, model, cond_base.control, models)
     model = apply_regional_ip_adapter(w, model, cond_base.regions, extent.initial, models)
-    prompt, latent = encode_prompt(w, cond_base, clip, vae, regions, in_image, checkpoint.tiled_vae)
+    prompt, latent = encode_prompt(
+        w, cond_base, clip, vae, regions, in_image, checkpoint.tiled_vae, models, extent.initial
+    )
     model, prompt = apply_control(
         w, model, prompt, cond_base.all_control, extent.initial, vae, models
     )
@@ -1208,10 +1302,8 @@ def inpaint(
 
     if extent.refinement_scaling in [ScaleMode.upscale_small, ScaleMode.upscale_quality]:
         model = model_orig
-        if extent.refinement_scaling is ScaleMode.upscale_small:
-            upscaler = models.upscale[UpscalerName.fast_2x]
-        else:
-            upscaler = models.upscale[UpscalerName.default]
+        factor = Extent.ratio(upscale_extent.desired, initial_bounds.extent)
+        upscaler = models.upscale[UpscalerName.fast_x(factor)]
         upscale_mask = cropped_mask
         if crop_upscale_extent != target_bounds.extent:
             upscale_mask = w.scale_mask(cropped_mask, crop_upscale_extent)
@@ -1230,7 +1322,9 @@ def inpaint(
 
         model, regions = apply_attention_mask(w, model, cond_upscale, clip, shape)
         model = apply_regional_ip_adapter(w, model, cond_upscale.regions, shape, models)
-        prompt_up, _ = encode_prompt(w, cond_upscale, clip, vae, regions)
+        prompt_up, _ = encode_prompt(
+            w, cond_upscale, clip, vae, regions, models=models, shape=shape
+        )
 
         if params.use_inpaint_model and models.control.find(ControlMode.inpaint) is not None:
             hires_image = ImageOutput(images.hires_image)
@@ -1492,7 +1586,9 @@ def refine(
     model = apply_regional_ip_adapter(w, model, cond.regions, extent.initial, models)
     in_image = w.load_image(image, alpha=models.arch.supports_alpha)
     in_image = scale_to_initial(extent, w, in_image, models)
-    prompt, latent = encode_prompt(w, cond, clip, vae, regions, in_image, checkpoint.tiled_vae)
+    prompt, latent = encode_prompt(
+        w, cond, clip, vae, regions, in_image, checkpoint.tiled_vae, models, extent.desired
+    )
     latent = latent or vae_encode(w, vae, in_image, checkpoint.tiled_vae)
     latent_batch = w.batch_latent(latent, misc.batch_count)
     latent_batch = setup_latent_layers(w, latent_batch, extent.desired, misc.layer_count)
@@ -1536,7 +1632,9 @@ def refine_region(
     in_mask = apply_grow_feather(w, in_mask, inpaint)
     initial_mask = scale_to_initial(extent, w, in_mask, models, is_mask=True)
 
-    prompt, latent = encode_prompt(w, cond, clip, vae, regions, in_image, checkpoint.tiled_vae)
+    prompt, latent = encode_prompt(
+        w, cond, clip, vae, regions, in_image, checkpoint.tiled_vae, models, extent.initial
+    )
 
     if inpaint.use_inpaint_model and models.control.find(ControlMode.inpaint) is not None:
         cond.control.append(inpaint_control(in_image, initial_mask, models.arch))
@@ -1647,8 +1745,7 @@ def upscale_simple(w: ComfyWorkflow, image: Image, model: str, factor: float):
     upscale_model = w.load_upscale_model(model)
     img = w.load_image(image)
     img = w.upscale_image(upscale_model, img)
-    if not math.isclose(factor, 4.0):
-        img = w.scale_image(img, image.extent * factor)
+    img = w.scale_image(img, image.extent * factor)
     w.send_image(img)
     return w
 
@@ -1716,9 +1813,10 @@ def upscale_tiled(
         tile_cond.regions = [r for r in regions if r is not None]
         tile_model, regions = apply_attention_mask(w, model, tile_cond, clip)
         tile_model = apply_regional_ip_adapter(w, tile_model, tile_cond.regions, no_reshape, models)
-        prompt, latent = encode_prompt(w, tile_cond, clip, vae, regions, tile_image, tiled_vae)
-
         control = [tiled_control(c, i) for c in tile_cond.all_control]
+        prompt, latent = encode_prompt(
+            w, tile_cond, clip, vae, regions, tile_image, tiled_vae, models, control=control
+        )
         tile_model, prompt = apply_control(w, tile_model, prompt, control, no_reshape, vae, models)
 
         latent = latent or vae_encode(w, vae, tile_image, tiled_vae)
@@ -2094,6 +2192,23 @@ def prepare_upscale_simple(image: Image, model: str, factor: float):
     return i
 
 
+def remove_background(w: ComfyWorkflow, image: Image, model: str):
+    """Foreground mask of the image, sent as a grey image (white = keep)."""
+    img = w.load_image(image)
+    bg_model = w.add_cached("LoadBackgroundRemovalModel", 1, bg_removal_name=model)
+    mask = w.add("RemoveBackground", 1, bg_removal_model=bg_model, image=img)
+    w.send_image(w.mask_to_image(mask))
+    return w
+
+
+def prepare_remove_background(image: Image, model: str) -> WorkflowInput:
+    i = WorkflowInput(WorkflowKind.remove_background)
+    i.images = ImageInput.from_extent(image.extent)
+    i.images.initial_image = image
+    i.tool_model = model
+    return i
+
+
 def prepare_create_control_image(
     image: Image,
     mode: ControlMode,
@@ -2187,6 +2302,8 @@ def create(i: WorkflowInput, models: ClientModels, comfy_mode=ComfyRunMode.serve
             bounds=i.inpaint.target_bounds if i.inpaint else None,
             seed=i.sampling.seed if i.sampling else -1,
         )
+    elif i.kind is WorkflowKind.remove_background:
+        return remove_background(workflow, i.image, i.tool_model)
     elif i.kind is WorkflowKind.custom:
         seed = ensure(i.sampling).seed
         return expand_custom(

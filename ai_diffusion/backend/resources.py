@@ -417,22 +417,22 @@ class ResourceKind(Enum):
     model_patch = "Model Patch"
     upscaler = "Upscale"
     inpaint = "Inpaint model"
+    background_removal = "Background removal"
     embedding = "Textual Embedding"
     preprocessor = "Preprocessor"
     node = "custom node"
 
 
 class UpscalerName(Enum):
-    default = "4x_NMKD-Superscale-SP_178000_G.pth"
+    default = "default"
     quality = "HAT_SRx4_ImageNet-pretrain.pth"
     sharp = "Real_HAT_GAN_sharper.pth"
-    fast_2x = "OmniSR_X2_DIV2K.safetensors"
-    fast_3x = "OmniSR_X3_DIV2K.safetensors"
-    fast_4x = "OmniSR_X4_DIV2K.safetensors"
+    fast_2x = "2x_DF2K_Redux_RealPLKSRLayerNorm_450k_fp16.safetensors"
+    fast_4x = "4x_DF2K_Redux_RealPLKSRLayerNorm_50k_fp16.safetensors"
 
     @staticmethod
-    def fast_x(x: int):
-        return UpscalerName.__members__[f"fast_{x}x"]
+    def fast_x(x: float):
+        return UpscalerName.fast_2x if x <= 2 else UpscalerName.fast_4x
 
 
 class ControlMode(Enum):
@@ -933,12 +933,20 @@ search_paths: dict[str, list[str]] = {
     resource_id(ResourceKind.lora, Arch.flux, ControlMode.depth): ["flux1-depth"],
     resource_id(ResourceKind.lora, Arch.flux, ControlMode.canny_edge): ["flux1-canny"],
     resource_id(ResourceKind.lora, Arch.flux2_4b, ControlMode.inpaint): ["flux-2-klein-4B-outpaint-lora", "4b-outpaint-lora", "LyNiaZ53Tudg0J6sT8Xbx"],
+    resource_id(ResourceKind.lora, Arch.moss, "color_depth"): ["moss_image_color_depth_control"],
+    resource_id(ResourceKind.lora, Arch.moss, ControlMode.canny_edge): ["moss_image_sft_canny_control_lora", "moss*canny*control"],
+    resource_id(ResourceKind.lora, Arch.moss, ControlMode.depth): ["moss_image_sft_depth_control_lora", "moss*depth_control_lora"],
+    resource_id(ResourceKind.lora, Arch.moss, ControlMode.line_art): ["moss_image_sft_lineart_control_lora", "moss*lineart*control"],
+    resource_id(ResourceKind.lora, Arch.moss, ControlMode.scribble): ["moss_image_sft_scribble_control_lora", "moss*scribble*control"],
+    resource_id(ResourceKind.lora, Arch.moss, ControlMode.soft_edge): ["moss_image_sft_scribble_control_lora", "moss*scribble*control"],
+    resource_id(ResourceKind.lora, Arch.moss, ControlMode.normal): ["moss_image_sft_normal_control_lora", "moss*normal*control"],
+    resource_id(ResourceKind.lora, Arch.moss, ControlMode.pose): ["moss_image_sft_pose_control_lora", "moss*pose*control"],
+    resource_id(ResourceKind.lora, Arch.moss, ControlMode.segmentation): ["moss_image_sft_segmentation_control_lora", "moss*segmentation*control"],
     resource_id(ResourceKind.model_patch, Arch.zimage, ControlMode.universal): ["z-image-turbo-fun-controlnet-union-2.1", "z-image-turbo-fun-controlnet-union"],
     resource_id(ResourceKind.model_patch, Arch.zimage, ControlMode.blur): ["z-image-turbo-fun-controlnet-tile-2.1", "z-image-turbo-fun-controlnet-tile"],
-    resource_id(ResourceKind.upscaler, Arch.all, UpscalerName.default): [UpscalerName.default.value],
-    resource_id(ResourceKind.upscaler, Arch.all, UpscalerName.fast_2x): [UpscalerName.fast_2x.value],
-    resource_id(ResourceKind.upscaler, Arch.all, UpscalerName.fast_3x): [UpscalerName.fast_3x.value],
-    resource_id(ResourceKind.upscaler, Arch.all, UpscalerName.fast_4x): [UpscalerName.fast_4x.value],
+    resource_id(ResourceKind.upscaler, Arch.all, UpscalerName.default): [UpscalerName.fast_2x.value, "4x_NMKD-Superscale-SP_178000_G.pth"],
+    resource_id(ResourceKind.upscaler, Arch.all, UpscalerName.fast_2x): [UpscalerName.fast_2x.value, "OmniSR_X2_DIV2K.safetensors"],
+    resource_id(ResourceKind.upscaler, Arch.all, UpscalerName.fast_4x): [UpscalerName.fast_4x.value, "OmniSR_X4_DIV2K.safetensors"],
     resource_id(ResourceKind.inpaint, Arch.sdxl, "fooocus_head"): ["fooocus_inpaint_head.pth"],
     resource_id(ResourceKind.inpaint, Arch.sdxl, "fooocus_patch"): ["inpaint_v26.fooocus"],
     resource_id(ResourceKind.inpaint, Arch.all, "default"): ["MAT_Places512_G_fp16", "Places_512_FullData_G", "big-lama.pt"],

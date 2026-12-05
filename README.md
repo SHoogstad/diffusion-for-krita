@@ -3,7 +3,7 @@
 Generative AI painting in **Krita 5 and Krita 6** with diffusion models: inpaint, outpaint, refine, live painting,
 regions, control layers and upscaling, with [ComfyUI](https://github.com/comfyanonymous/ComfyUI) as the backend.
 
-⭳ [Download](https://github.com/SHoogstad/diffusion-for-krita/releases) | ✨ [Features](#features) | 🎨 [Interface](#interface) | 🛠️ [Installation](#installation) | ☁️ [Runpod](#runpod) | 🧩 [ComfyUI setup](#comfyui-setup) | 🧠 [Base models](#base-models) | 🦴 [Poses](#poses) | ❓ [Common issues](#common-issues) | 💬 [Discussions](https://github.com/SHoogstad/diffusion-for-krita/discussions)
+⭳ [Download](https://github.com/SHoogstad/diffusion-for-krita/releases) | ✨ [Features](#features) | 🎨 [Interface](#interface) | 🛠️ [Installation](#installation) | ☁️ [Runpod](#runpod) | 🧩 [ComfyUI setup](#comfyui-setup) | 🧠 [Base models](#base-models) | 🦴 [Poses](#poses) | 🧰 [Tools](#tools) | ❓ [Common issues](#common-issues) | 💬 [Discussions](https://github.com/SHoogstad/diffusion-for-krita/discussions)
 
 ## <a name="features"></a> Features
 
@@ -19,6 +19,11 @@ regions, control layers and upscaling, with [ComfyUI](https://github.com/comfyan
 * **Job queue and history**: queue and cancel jobs, browse earlier results and prompts.
 * **Styles**: presets with your own checkpoints, LoRA, text encoder, samplers and more.
 * **Improve Prompt**: one click rewrites your prompt in more detail with a language model ([details](#improve-prompt)).
+* **Describe Image**: a language model looks at the canvas and writes a prompt or Danbooru tags ([tools](#tools)).
+* **Remove Background**: cut out the subject of a layer with a transparency mask (BiRefNet).
+* **Prompt history**: recent and favorite prompts, one click away.
+* **Character sheet**: characters and styles you use again, put in with `@Name`.
+* **Comic pages**: panels as regions, panel borders, speech bubbles and captions.
 * **Krita 5 and Krita 6**: one download for both.
 * **No GPU? Use Runpod**: rent a GPU with your own [Runpod](#runpod) account, started and stopped from Krita.
 
@@ -26,6 +31,20 @@ regions, control layers and upscaling, with [ComfyUI](https://github.com/comfyan
 * **MOSS-Image**: text-to-image with a Qwen3.5-9B text encoder. **Regions** become MOSS layout boxes
   (bounding box + caption per region), and region prompts with quoted text (e.g. a neon sign saying `"OPEN"`)
   become text boxes. Needs ComfyUI 0.42 or newer.
+* **MOSS-Image control layers**: **Depth** and **Segmentation** (one flat color per area) use MOSS's
+  color/depth adapter ([moss_image_color_depth_control](https://huggingface.co/Comfy-Org/MOSS-Image/tree/main/loras),
+  needs ComfyUI 0.46). Both can be used together, and the range slider sets the part of the steps they steer.
+  **Canny, Line art, Scribble / Soft edge, Normal, Pose** (and Depth / Segmentation without the adapter) use
+  the control LoRAs by thedeoxen
+  ([canny](https://huggingface.co/thedeoxen/MOSS-Image-canny-control-lora),
+  [depth](https://huggingface.co/thedeoxen/MOSS-Image-depth-control-lora),
+  [lineart](https://huggingface.co/thedeoxen/MOSS-Image-lineart-control-lora),
+  [normal](https://huggingface.co/thedeoxen/MOSS-Image-normal-control-lora),
+  [pose](https://huggingface.co/thedeoxen/MOSS-Image-pose-control-lora),
+  [scribble](https://huggingface.co/thedeoxen/MOSS-Image-scribble-control-lora),
+  [segmentation](https://huggingface.co/thedeoxen/MOSS-Image-segmentation-control-lora)), one at a time;
+  the strength is the LoRA strength. Put all files in `models/loras` (a subfolder is fine). They were
+  trained on MOSS-Image SFT.
 * **Fibo 2** (Dev, generate + edit) and **Fibo 2 Edit** (Edit Turbo, 4 steps). The text encoder also sees the
   edit and reference images; reference images are called `<image_N>` in instructions. Large canvases are
   generated at about 1 MP (the training resolution) and then upscaled. Needs ComfyUI master.
@@ -393,6 +412,31 @@ in the document. Create the character skeleton first.
 
 **"Both layers must contain a pose skeleton."** The layer you picked, or the control layer's own layer, has no
 joints (for example an empty result from "From Image").
+
+## <a name="tools"></a> Tools
+
+The wrench button next to *Add Region* opens the tools menu.
+
+* **Describe as prompt / tags**: a language model which can see looks at the selection (or the whole canvas)
+  and writes a prompt, or comma-separated Danbooru tags, into the active prompt (Ctrl+Z undoes it). It uses
+  the model chosen in the Improve Prompt menu: a Qwen3.5, Qwen3-VL or Gemma text encoder on the ComfyUI
+  server (ComfyUI 0.43+), or your OpenAI-compatible server. Also in the Improve Prompt menu.
+* **Remove background**: makes a transparency mask for the active layer that hides the background. Paint on
+  the mask to fix it. With a selection, only the selected part is kept. Needs ComfyUI 0.45+ and
+  `birefnet.safetensors` in `models/background_removal` ([download](https://huggingface.co/Comfy-Org/BiRefNet);
+  the local server installer has it under *Tools*). There is also a Krita action for a shortcut.
+* **Prompt history**: the clock button in the prompt box lists your recent prompts (every generation
+  records them) and favorites. *Add this prompt to favorites* keeps a prompt for good.
+* **Character sheet**: entries with a name, a description, LoRAs (`<lora:name:0.8>`) and a reference layer.
+  Write `@Name` in any prompt (main, region or inpaint) and it is replaced by the name and description,
+  with the LoRAs and the reference layer as a reference picture. Entries marked *Add to every prompt* (eg. a
+  style or setting) go into every prompt. The sheet is saved in the `.kra` file.
+* **Comic panels**: pick a page layout (or panels per row, eg. `2, 1, 2`), margins, gaps and border width,
+  and one prompt per panel. Every panel becomes a region, and a locked vector layer on top draws the panel
+  borders and white gaps. **Generate** draws the whole page at once (with MOSS-Image the panels are its
+  layout boxes); **Generate panels one by one** queues one job per panel. **Add text** puts a speech,
+  thought or shout bubble or a caption box into the selection (or the top of the active panel) on the
+  `[Comic] Text` vector layer, where you can move and edit it.
 
 ## <a name="common-issues"></a> Common issues
 
