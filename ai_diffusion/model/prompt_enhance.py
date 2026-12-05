@@ -462,7 +462,8 @@ def plan_rules(extent: Extent):
         f"Example line: 1 | [{w // 8}, {h // 16}, {w * 7 // 8}, {h // 5}] | description. "
         f"Use at most {max_planned_boxes} boxes: one per text block, panel or subject whose "
         "place the request sets, each large enough to read; describe each following the "
-        "bounding box rules, text boxes with the exact words in double quotes."
+        "bounding box rules, text boxes with the exact words in double quotes. Add a text box "
+        "only when the request asks for text; a character name is not text to draw."
     )
 
 
@@ -500,10 +501,16 @@ def parse_plan(text: str, extent: Extent) -> tuple[str, list[LayoutBox]]:
 
 _layout_question = (
     "Request: {prompt}\n\n"
-    "Does this request put text or subjects at specific places in the picture (for example a "
-    "title at the top, text in a corner, a sign or speech bubble with given words, something "
-    "on the left or right), or ask for a poster, cover, flyer, comic page or several panels? "
-    "A single subject or an ordinary scene without positions is NO. Answer only YES or NO."
+    "Answer YES if the picture has parts that must sit in a particular part of the frame. That "
+    "includes: text, a title, sign or speech bubble; a poster, cover, flyer, comic page or "
+    "several panels; two or more subjects, or a subject plus another important element (a "
+    "creature, a big vehicle or building, a city, a held weapon or prop); a body part or object "
+    "in focus or close to the viewer (foot focus, shoe sole, hand reaching out, POV); something "
+    "above, below, left or right of something else.\n"
+    "Answer NO for one subject doing something in an ordinary setting, where the place is only "
+    "the background (on a sofa, in a classroom, on a road, in a kitchen, in a park): a portrait, "
+    "a character smiling at the viewer, an animal, a car, food, a landscape.\n"
+    "Answer only YES or NO."
 )
 
 
