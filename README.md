@@ -31,6 +31,20 @@ regions, control layers and upscaling, with [ComfyUI](https://github.com/comfyan
 * **MOSS-Image**: text-to-image with a Qwen3.5-9B text encoder. **Regions** become MOSS layout boxes
   (bounding box + caption per region), and region prompts with quoted text (e.g. a neon sign saying `"OPEN"`)
   become text boxes. Needs ComfyUI 0.42 or newer.
+* **MOSS-Image control layers**: **Depth** and **Segmentation** (one flat color per area) use MOSS's
+  color/depth adapter ([moss_image_color_depth_control](https://huggingface.co/Comfy-Org/MOSS-Image/tree/main/loras),
+  needs ComfyUI 0.46). Both can be used together, and the range slider sets the part of the steps they steer.
+  **Canny, Line art, Scribble / Soft edge, Normal, Pose** (and Depth / Segmentation without the adapter) use
+  the control LoRAs by thedeoxen
+  ([canny](https://huggingface.co/thedeoxen/MOSS-Image-canny-control-lora),
+  [depth](https://huggingface.co/thedeoxen/MOSS-Image-depth-control-lora),
+  [lineart](https://huggingface.co/thedeoxen/MOSS-Image-lineart-control-lora),
+  [normal](https://huggingface.co/thedeoxen/MOSS-Image-normal-control-lora),
+  [pose](https://huggingface.co/thedeoxen/MOSS-Image-pose-control-lora),
+  [scribble](https://huggingface.co/thedeoxen/MOSS-Image-scribble-control-lora),
+  [segmentation](https://huggingface.co/thedeoxen/MOSS-Image-segmentation-control-lora)), one at a time;
+  the strength is the LoRA strength. Put all files in `models/loras` (a subfolder is fine). They were
+  trained on MOSS-Image SFT.
 * **Fibo 2** (Dev, generate + edit) and **Fibo 2 Edit** (Edit Turbo, 4 steps). The text encoder also sees the
   edit and reference images; reference images are called `<image_N>` in instructions. Large canvases are
   generated at about 1 MP (the training resolution) and then upscaled. Needs ComfyUI master.

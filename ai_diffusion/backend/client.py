@@ -304,9 +304,18 @@ class ModelDict:
                 result = self.find(ControlMode.universal)
         return result
 
+    def moss_adapter(self, mode: ControlMode):
+        """MOSS-Image's own color/depth control adapter (a LoRA plus the MOSSImageControl node),
+        which reads depth maps and flat color region maps (segmentation). Needs ComfyUI 0.46."""
+        if self.arch is Arch.moss and mode in (ControlMode.depth, ControlMode.segmentation):
+            if "MOSSImageControl" in self._models.node_inputs:
+                return self.lora.find("color_depth")
+        return None
+
     def find_control(self, mode: ControlMode, allow_universal=True):
         return (
-            self.control.find(mode, allow_universal)
+            self.moss_adapter(mode)
+            or self.control.find(mode, allow_universal)
             or self.model_patch.find(mode, allow_universal)
             or self.ip_adapter.find(mode)
             or self.lora.find(mode)
