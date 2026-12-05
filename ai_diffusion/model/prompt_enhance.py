@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 import random
 import re
+from enum import Enum
 from typing import NamedTuple
 
 from ..backend.client import Client, resolve_arch
@@ -687,3 +688,99 @@ async def _openai_chat(request: prompt_templates.Request, images: list[Image], l
         return message.get("content") or ""
     except (KeyError, IndexError, TypeError):
         raise RuntimeError(_("Unexpected answer from the LLM server") + f": {str(reply)[:200]}")
+
+
+# Describe Image: a language model which can see writes a prompt or tags for a picture
+
+
+class DescribeMode(Enum):
+    prompt = "prompt"
+    tags = "tags"
+
+
+_describe_prompt = (
+    "You write prompts for an image generation model. Describe the attached picture as a prompt "
+    "which would recreate it: start with the main subject, then appearance, pose and action, "
+    "clothing, objects, setting and background, lighting, colors, and the art style or medium "
+    "(eg. photo, anime illustration, oil painting) and the framing. Describe only what you see, "
+    "do not guess names. {form} Answer with the prompt only."
+)
+_describe_form = {
+    "sentences": "Write one paragraph of plain sentences, at most 120 words.",
+    "phrases": "Write short comma-separated phrases, at most 60 words.",
+}
+_describe_tags = (
+    "You tag pictures like Danbooru does. List the tags for the attached picture, the most "
+    "important first: the count of people (eg. 1girl, 2boys, solo, no humans), hair and eye "
+    "color and length, clothing, pose, expression, objects, setting and background, and the art "
+    "style. Use real Danbooru tag names in lowercase, with spaces instead of underscores, "
+    "separated by commas. Write 15 to 40 tags and nothing else."
+)
+_describe_llms = (
+    "qwen3vl_4b",
+    "qwen3.5_4b",
+    "qwen3vl_8b",
+    "qwen3.5_9b",
+    "gemma",
+    "qwen3vl",
+    "qwen3",
+)
+
+
+def describe_request(mode: DescribeMode, arch: Arch = Arch.auto):
+    if mode is DescribeMode.tags:
+        system = _describe_tags
+    else:
+        form = "phrases" if arch in (Arch.sd15, Arch.sdxl, Arch.illu, Arch.illu_v) else "sentences"
+        system = _describe_prompt.format(form=_describe_form[form])
+    if extra := settings.prompt_enhancer_instructions.strip():
+        system += f"\nAdditional instructions: {extra}"
+    options = prompt_templates.Options(
+        max_tokens=600, temperature=0.4, vision=True, llms=_describe_llms
+    )
+    user = "Describe this picture." if mode is DescribeMode.prompt else "Tag this picture."
+    return prompt_templates.Request(system, user, options, "builtin")
+
+
+def clean_tags(text: str):
+    """One line of unique, comma-separated tags (models sometimes number or list them)."""
+    parts = re.split(r"[,\n]", text)
+    tags: list[str] = []
+    for part in parts:
+        tag = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", part).strip().strip(".").strip()
+        tag = tag.replace("_", " ") if not re.fullmatch(r"[\W_]+", tag) else tag
+        if tag and tag.lower() not in (t.lower() for t in tags):
+            tags.append(tag)
+    return ", ".join(tags)
+
+
+async def describe_image(
+    image: Image, mode: DescribeMode, style: Style, client: Client | None
+) -> str:
+    """A prompt or tags for `image`, written by a language model which can see."""
+    arch = resolve_arch(style, client) if client else Arch.auto
+    request = describe_request(mode, arch)
+    picture = _prepare_image(image)
+    labels = ["<Picture 1>:"]
+    if settings.prompt_enhancer is PromptEnhancer.openai:
+        log.info(f"Describe Image ({mode.value}) with the OpenAI-compatible server")
+        result = await _openai_chat(request, [picture], labels)
+    else:
+        if client is None:
+            raise RuntimeError(_("Not connected to a server."))
+        llm = select_llm(
+            arch, style, client, request.options, "builtin", settings.prompt_enhancer_llm
+        )
+        if not _can_see(llm, client):
+            msg = _("The language model can't see pictures.")
+            msg += " " + _("Choose a Qwen3.5, Qwen3-VL or Gemma model in the Improve Prompt menu.")
+            raise RuntimeError(msg)
+        log.info(f"Describe Image ({mode.value}) with {llm.file}")
+        request = request._replace(options=request.options._replace(thinking=False))
+        result = await _comfy_generate(request, "", None, llm, [picture], labels, client)
+    result = clean_output(result)
+    if mode is DescribeMode.tags:
+        result = clean_tags(result)
+    if not result:
+        raise RuntimeError(_("The language model returned an empty prompt."))
+    return result

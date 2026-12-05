@@ -10,7 +10,8 @@ from ..image import Bounds
 from ..localization import translate as _
 from ..model import prompt_enhance, prompt_templates
 from ..model.model import Error
-from ..model.prompt_enhance import improve_prompt
+from ..model.prompt_enhance import DescribeMode, improve_prompt
+from ..model.prompt_history import menu_label, prompt_history
 from ..model.properties import Binding, bind
 from ..model.region import Region, RegionLink, RootRegion, translate_prompt
 from ..model.root import root
@@ -244,6 +245,17 @@ class ActiveRegionWidget(QFrame):
         self._improve_button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         self._update_improve_tooltip()
         self._is_improving = False
+
+        self._history_button = QToolButton(self)
+        self._history_button.setIcon(theme.icon("history"))
+        self._history_button.setAutoRaise(True)
+        self._history_button.setToolTip(_("Recent and favorite prompts"))
+        self._history_menu = QMenu(self._history_button)
+        self._history_menu.setToolTipsVisible(True)
+        self._history_menu.aboutToShow.connect(self._fill_history_menu)
+        self._history_button.setMenu(self._history_menu)
+        self._history_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self._history_button.setStyleSheet("QToolButton::menu-indicator { image: none; }")
 
         font_height = QFontMetrics(self.font()).height()
         self._negative_warning = QLabel(self)
@@ -509,6 +521,9 @@ class ActiveRegionWidget(QFrame):
             note = ensure(menu.addAction(_("Connect to a server to list its language models")))
             note.setEnabled(False)
 
+        menu.addSection(_("Describe Image"))
+        self._add_describe_actions(menu)
+
         menu.addSeparator()
         self._add_setting_action(_("Show canvas and reference pictures"), "prompt_enhancer_vision")
         self._add_setting_action(_("Think before writing (slower)"), "prompt_enhancer_thinking")
@@ -588,6 +603,95 @@ class ActiveRegionWidget(QFrame):
             return
         eventloop.run(self._run_improve_prompt(self.region))
 
+    def _add_describe_actions(self, menu: QMenu):
+        tip = _("A language model which can see looks at the selection (or the whole canvas)")
+        tip += " " + _("and writes what it sees into this prompt (Ctrl+Z to undo).")
+        for mode, text in (
+            (DescribeMode.prompt, _("Describe as prompt")),
+            (DescribeMode.tags, _("Describe as tags")),
+        ):
+            action = ensure(menu.addAction(theme.icon("describe"), text))
+            action.setToolTip(tip)
+            action.triggered.connect(partial(self.describe, mode))
+
+    def describe(self, mode: DescribeMode, *args):
+        """Write a prompt or tags for the selection (or the canvas) into this prompt."""
+        if self._is_improving or self.region is None:
+            return
+        eventloop.run(self._run_describe(self.region, mode))
+
+    async def _run_describe(self, region: RootRegion | Region, mode: DescribeMode):
+        model = self._root._model
+        original = region.positive
+        self._is_improving = True
+        self._improve_button.setEnabled(False)
+        self._improve_button.setToolTip(_("Describing the image..."))
+        try:
+            client = root.connection.client_if_connected
+            image = model.describe_image()
+            result = await prompt_enhance.describe_image(image, mode, model.active_style, client)
+            self._set_result(region, original, result)
+        except Exception as e:
+            model.error = Error.from_string(_("Describe Image failed") + f": {e!s}")
+        finally:
+            self._is_improving = False
+            if not sip.isdeleted(self):
+                self._improve_button.setEnabled(True)
+                self._update_improve_tooltip()
+
+    def _set_result(self, region: RootRegion | Region, original: str, result: str):
+        if sip.isdeleted(self):  # the page was rebuilt meanwhile (look switch)
+            region.positive = result
+        elif self.region is region and region.positive == original:
+            self._replace_positive(result)
+        else:
+            region.positive = result
+
+    def _fill_history_menu(self):
+        menu = self._history_menu
+        menu.clear()
+        history = prompt_history()
+        current = self.region.positive.strip() if self.region is not None else ""
+
+        if current:
+            if history.is_favorite(current):
+                text, icon = _("Remove this prompt from favorites"), "favorite-active"
+            else:
+                text, icon = _("Add this prompt to favorites"), "favorite"
+            star = ensure(menu.addAction(theme.icon(icon), text))
+            star.triggered.connect(
+                partial(history.set_favorite, current, not history.is_favorite(current))
+            )
+
+        def add_prompts(title: str, prompts: list[str], icon: str):
+            if not prompts:
+                return
+            menu.addSection(title)
+            for prompt in prompts:
+                action = ensure(menu.addAction(theme.icon(icon), menu_label(prompt)))
+                action.setToolTip(prompt[:1000])
+                action.triggered.connect(partial(self._use_prompt, prompt))
+
+        add_prompts(_("Favorites"), history.favorites, "favorite-active")
+        recent = [p for p in history.recent if p not in history.favorites]
+        add_prompts(_("Recent"), recent, "history")
+
+        if not history.favorites and not recent:
+            note = ensure(menu.addAction(_("Prompts you generate with show up here")))
+            note.setEnabled(False)
+        if history.favorites:
+            remove = ensure(menu.addMenu(_("Remove a favorite")))
+            for prompt in history.favorites:
+                action = ensure(remove.addAction(menu_label(prompt)))
+                action.triggered.connect(partial(history.set_favorite, prompt, False))
+        if recent:
+            clear = ensure(menu.addAction(_("Clear recent prompts")))
+            clear.triggered.connect(history.clear_recent)
+
+    def _use_prompt(self, prompt: str, *args):
+        if self.region is not None:
+            self._set_result(self.region, self.region.positive, prompt)
+
     async def _run_improve_prompt(self, region: RootRegion | Region):
         model = self._root._model
         original = region.positive
@@ -614,12 +718,7 @@ class ActiveRegionWidget(QFrame):
                 )
             if not result:  # the language model only wrote the region prompts
                 return
-            if sip.isdeleted(self):  # the page was rebuilt meanwhile (look switch)
-                region.positive = result
-            elif self.region is region and region.positive == original:
-                self._replace_positive(result)
-            else:
-                region.positive = result
+            self._set_result(region, original, result)
         except Exception as e:
             model.error = Error.from_string(_("Improve Prompt failed") + f": {e!s}")
         finally:
@@ -675,6 +774,15 @@ class ActiveRegionWidget(QFrame):
                 region.create_box_region(box.prompt, box.bounds, color)
         return caption
 
+    def insert_text(self, text: str):
+        cursor = self.positive.textCursor()
+        before = self.positive.text[: cursor.position()]
+        if before and not before[-1].isspace():
+            text = " " + text
+        cursor.insertText(text + " ")
+        self.positive.setTextCursor(cursor)
+        self.positive.setFocus()
+
     def _replace_positive(self, text: str):
         """Replace the text as one edit, so that Ctrl+Z restores the original prompt."""
         with theme.SignalBlocker(self.positive):  # no auto-completion popup
@@ -708,6 +816,9 @@ class ActiveRegionWidget(QFrame):
         self._improve_button.resize(QSize(width, s))
         self._improve_button.move(pos.x() - width - 2, pos.y() + 2)
         self._improve_button.raise_()
+        self._history_button.resize(QSize(s, s))
+        self._history_button.move(pos.x() - width - s - 3, pos.y() + 2)
+        self._history_button.raise_()
 
         if settings.prompt_translation:
             pos = self.positive.geometry().bottomRight()
@@ -853,6 +964,13 @@ class RegionPromptWidget(QWidget):
     def _activate_region(self, region: RootRegion | Region):
         self._regions.active = region
         self._prompt.focus()
+
+    def describe(self, mode: DescribeMode):
+        self._prompt.describe(mode)
+
+    def insert_text(self, text: str):
+        """Insert text at the cursor of the active prompt, eg. a character's @Name."""
+        self._prompt.insert_text(text)
 
 
 class RegionThumbnailWidget(QLabel):

@@ -57,6 +57,7 @@ from ..style import Styles
 from ..util import ensure, flatten, is_one, sequence_equal
 from . import theme
 from .region import RegionPromptWidget
+from .tools import ToolsButton
 from .widget import (
     AccentProgressBar,
     ChipToggle,
@@ -812,6 +813,8 @@ class GenerationWidget(QWidget):
         strength_layout.addWidget(self.layer_count_widget)
         strength_layout.addWidget(self.add_control_button)
         strength_layout.addWidget(self.add_region_button)
+        self.tools_button = ToolsButton(self.region_prompt, self)
+        strength_layout.addWidget(self.tools_button)
         layout.addLayout(strength_layout)
 
         self.custom_inpaint = CustomInpaintWidget(self)
@@ -898,6 +901,7 @@ class GenerationWidget(QWidget):
                 self.generate_button.ctrl_clicked.connect(model.generate_replace),
             ]
             self.region_prompt.regions = model.active_regions
+            self.tools_button.model = model
             self.custom_inpaint.model = model
             self.generate_button.model = model
             self.queue_button.model = model

@@ -980,6 +980,17 @@
           "sha256": "0e9013ae2873e3415dcb7bb59a9677293bdbdb6f663e138a79bb9bdced00ea61"
         }
       ]
+    },
+    {
+      "id": "background_removal-birefnet-all",
+      "name": "Background Removal (BiRefNet)",
+      "files": [
+        {
+          "path": "models/background_removal/birefnet.safetensors",
+          "url": "https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors",
+          "sha256": "9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154"
+        }
+      ]
     }
   ],
   "prefetch": [

@@ -52,6 +52,11 @@ def apply_alternative():
             apply()
 
 
+def remove_background():
+    if model := root.model_for_active_document():
+        model.remove_background()
+
+
 def create_region():
     if model := root.model_for_active_document():
         model.regions.create_region(group=model.workspace is not Workspace.live)

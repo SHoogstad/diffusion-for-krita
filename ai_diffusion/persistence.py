@@ -158,6 +158,7 @@ class ModelSync:
         for region in model.regions:
             state["regions"].append(_serialize(region))
             state["regions"][-1]["control"] = [_serialize(c) for c in region.control]
+        state["characters"] = [_serialize(c) for c in model.characters]
         state_str = json.dumps(state, indent=2, default=encode_json)
         state_bytes = QByteArray(state_str.encode("utf-8"))
         model.document.annotate("ui.json", state_bytes)
@@ -180,6 +181,8 @@ class ModelSync:
             _deserialize(region, region_state)
             for control_state in region_state.get("control", []):
                 _deserialize(region.control.emplace(), control_state)
+        for character_state in state.get("characters", []):
+            _deserialize(model.characters.emplace(), character_state)
 
         for result in state.get("history", []):
             item = _HistoryResult.from_dict(result)
@@ -200,6 +203,7 @@ class ModelSync:
         model.live.modified.connect(self._save_later)
         model.animation.modified.connect(self._save_later)
         model.custom.modified.connect(self._save_later)
+        model.characters.modified.connect(self._save_later)
         model.jobs.job_finished.connect(self._save_results)
         model.jobs.job_discarded.connect(self._remove_results)
         model.jobs.result_discarded.connect(self._remove_image)

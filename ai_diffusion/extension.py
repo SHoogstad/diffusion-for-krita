@@ -114,6 +114,7 @@ class AIToolsExtension(Extension):
             "apply": actions.apply,
             "apply_alternative": actions.apply_alternative,
             "create_region": actions.create_region,
+            "remove_background": actions.remove_background,
             "switch_workspace_generation": actions.set_workspace(Workspace.generation),
             "switch_workspace_upscaling": actions.set_workspace(Workspace.upscaling),
             "switch_workspace_live": actions.set_workspace(Workspace.live),

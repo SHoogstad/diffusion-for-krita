@@ -49,7 +49,7 @@ from ..layer import Layer, LayerType, RestoreActiveLayer
 from ..localization import translate as _
 from ..pose import Pose
 from ..qt.QtCore import QMetaObject, QObject, Qt, QUuid, pyqtSignal
-from ..qt.QtGui import QBrush, QColor, QPainter
+from ..qt.QtGui import QBrush, QColor, QImage, QPainter
 from ..settings import (
     ApplyBehavior,
     ApplyRegionBehavior,
@@ -61,6 +61,7 @@ from ..style import Arch, Style, Styles
 from ..text import create_img_metadata, extract_layers, pattern_layer
 from ..util import PluginError, clamp, ensure, is_one, trim_text, unique
 from ..util import client_logger as log
+from .characters import CharacterSheet
 from .connection import Connection, ConnectionState
 from .control import ControlLayer
 from .custom_workflow import (
@@ -71,6 +72,7 @@ from .custom_workflow import (
 )
 from .jobs import Job, JobKind, JobParams, JobQueue, JobRegion, JobState
 from .prompt_enhance import Picture, PromptContext
+from .prompt_history import prompt_history
 from .properties import ObservableProperties, Property
 from .region import Region, RegionLink, RootRegion, get_region_inpaint_mask, process_regions
 
@@ -195,6 +197,7 @@ class DocumentModel(QObject, ObservableProperties):
         self.live = LiveWorkspace(self)
         self.animation = AnimationWorkspace(self)
         self.custom = CustomWorkspace(workflows, self._generate_custom, self.jobs)
+        self.characters = CharacterSheet()
         self._style_connection: QMetaObject.Connection | None = None
 
         self.jobs.selection_changed.connect(self.update_preview)
@@ -229,7 +232,11 @@ class DocumentModel(QObject, ObservableProperties):
     def generate_replace(self):
         self._generate(QueueMode.replace)
 
-    def _generate(self, queue_mode: QueueMode):
+    def generate_region(self, layer: Layer):
+        """Generate the region of `layer` only (eg. one comic panel), whatever is active."""
+        self._generate(self.queue_mode, layer)
+
+    def _generate(self, queue_mode: QueueMode, region_layer: Layer | None = None):
         """Enqueue image generation for the current setup."""
         ok, msg = self._doc.check_color_mode()
         if not ok and msg:
@@ -237,18 +244,49 @@ class DocumentModel(QObject, ObservableProperties):
             return
 
         try:
-            input, job_params, cond_orig = self._prepare_workflow()
+            input, job_params, cond_orig = self._prepare_workflow(region_layer=region_layer)
         except Exception as e:
             self.report_error(util.log_error(e))
             return
         self.clear_error()
+        self._record_prompts()
         jobs = self.enqueue_jobs(
             input, JobKind.diffusion, job_params, cond_orig, self.batch_count, queue_mode
         )
         eventloop.run(_report_errors(self, jobs))
 
-    def _job_area(self):
-        """The selection or region the next job works on, and the canvas bounds it gets."""
+    def _record_prompts(self):
+        """Remember the prompts for the prompt history menu."""
+        try:
+            regions = self.active_regions
+            prompt_history().add(regions.positive, *(r.positive for r in regions))
+        except Exception as e:
+            log.warning(f"Could not record the prompt history: {e}")
+
+    def apply_characters(self, cond: ConditioningInput):
+        """Put in the character sheet entries which the prompts mention (@Name)."""
+        if len(self.characters) == 0:
+            return cond
+        names = [l.name for l in self._doc.layers.images]
+        return self.characters.apply(cond, self.arch, names)
+
+    def describe_bounds(self):
+        """The area Describe Image looks at: the selection, else the whole canvas."""
+        extent = self._doc.extent
+        canvas = Bounds(0, 0, *extent)
+        if selection := self._doc.selection_bounds:
+            return Bounds.intersection(selection, canvas)
+        return canvas
+
+    def describe_image(self):
+        bounds = self.describe_bounds()
+        if bounds.area == 0:
+            bounds = Bounds(0, 0, *self._doc.extent)
+        return self._get_current_image(bounds)
+
+    def _job_area(self, region_layer: Layer | None = None):
+        """The selection or region the next job works on, and the canvas bounds it gets.
+        `region_layer`: generate this region's layer, instead of the selection or active layer."""
         arch = self.arch
         workflow_kind = WorkflowKind.generate
         strength = self.strength
@@ -258,15 +296,17 @@ class DocumentModel(QObject, ObservableProperties):
             workflow_kind = WorkflowKind.refine
         inpaint_mode: InpaintMode | None = None
         extent = self._doc.extent
-        region_layer = None
 
         smod = get_selection_modifiers(arch, self.inpaint.mode, strength)
-        mask, selection_bounds = self._doc.create_mask_from_selection(smod)
+        mask, selection_bounds = None, None
+        if region_layer is None:
+            mask, selection_bounds = self._doc.create_mask_from_selection(smod)
         bounds = Bounds(0, 0, *extent)
         if mask is None:  # Check for region inpaint
-            region_layer = self.active_regions.get_active_region_layer(
-                use_parent=not self.region_only
-            )
+            if region_layer is None:
+                region_layer = self.active_regions.get_active_region_layer(
+                    use_parent=not self.region_only
+                )
             if not region_layer.is_root:
                 mask = get_region_inpaint_mask(region_layer, extent)
                 bounds = mask.bounds
@@ -287,9 +327,9 @@ class DocumentModel(QObject, ObservableProperties):
             inpaint_mode,
         )
 
-    def _prepare_workflow(self, dryrun=False):
+    def _prepare_workflow(self, dryrun=False, region_layer: Layer | None = None):
         arch = self.arch
-        area = self._job_area()
+        area = self._job_area(region_layer)
         strength, workflow_kind, mask, bounds = area.strength, area.kind, area.mask, area.bounds
         inpaint_mode, region_layer = area.inpaint_mode, area.region_layer
         client = self._connection.client
@@ -301,6 +341,7 @@ class DocumentModel(QObject, ObservableProperties):
         if not dryrun:
             conditioning, job_regions = process_regions(regions, bounds, region_layer)
             conditioning.language = self.prompt_translation_language
+            conditioning = self.apply_characters(conditioning)
         else:
             conditioning, job_regions = ConditioningInput("", ""), []
 
@@ -532,6 +573,7 @@ class DocumentModel(QObject, ObservableProperties):
 
         conditioning, job_regions = process_regions(regions, bounds)
         conditioning.language = self.prompt_translation_language
+        conditioning = self.apply_characters(conditioning)
         conditioning, ref_layers = self._add_reference_layers(conditioning)
         conditioning, loras, _ = workflow.prepare_prompts(
             conditioning, self.style, self.seed, self.arch, None, ref_layers, is_live=True
@@ -677,6 +719,52 @@ class DocumentModel(QObject, ObservableProperties):
         eventloop.run(_report_errors(self, self._enqueue_job(job, input)))
         return job
 
+    def remove_background(self):
+        """Cut out the subject of the active layer: a background removal model on the server
+        makes a transparency mask for the layer. With a selection, only the selected part is kept."""
+        try:
+            client = self._connection.client
+            model_file = client.models.default_background_removal
+            if model_file is None:
+                msg = _("No background removal model on the server.")
+                msg += " " + _("Put birefnet.safetensors into ComfyUI/models/background_removal.")
+                raise PluginError(msg)
+            layer = self.layers.active
+            if layer.type.is_mask and layer.parent_layer is not None:
+                layer = layer.parent_layer
+            if not (layer.type.is_image or layer.type is LayerType.group) or layer.is_root:
+                raise PluginError(_("Select a paint layer or group to remove its background."))
+            canvas = Bounds(0, 0, *self._doc.extent)
+            bounds = Bounds.intersection(layer.compute_bounds(), canvas)
+            if selection := self._doc.selection_bounds:
+                bounds = Bounds.intersection(bounds, selection)
+            if bounds.area == 0:
+                raise PluginError(_("The active layer has no pixels there."))
+            image = layer.get_pixels(bounds)
+            image.make_opaque()
+            input = workflow.prepare_remove_background(image, model_file)
+            params = JobParams(bounds, f"[Cut out] {trim_text(layer.name, 60)}")
+            params.metadata["layer_id"] = layer.id_string
+            job = self.jobs.add(JobKind.remove_background, params)
+        except Exception as e:
+            self.report_error(util.log_error(e))
+            return None
+
+        self.clear_error()
+        eventloop.run(_report_errors(self, self._enqueue_job(job, input)))
+        return job
+
+    def add_background_mask(self, job: Job):
+        """Add the foreground mask of a finished background removal job to its layer."""
+        layer = self.layers.find(QUuid(job.params.metadata.get("layer_id", "")))
+        if layer is None or len(job.results) == 0:
+            return None
+        bounds = job.params.bounds
+        area = Bounds.union(layer.compute_bounds(), bounds)
+        mask = cutout_mask(job.results[0], bounds, area)
+        name = self.layers.unique_name(_("Background removed"))
+        return self.layers.create_mask(name, mask, area, parent=layer)
+
     def cancel(self, active=False, queued=False):
         if queued and (to_cancel := self.clear_queued()):
             self._connection.cancel(to_cancel)
@@ -730,6 +818,8 @@ class DocumentModel(QObject, ObservableProperties):
                 job.control.layer_id = self.add_control_layer(job, message.result).id
             elif job.kind is JobKind.upscaling:
                 self.add_upscale_layer(job)
+            elif job.kind is JobKind.remove_background:
+                self.add_background_mask(job)
             self._finish_job(job, message.event)
         elif message.event is ClientEvent.interrupted:
             self._finish_job(job, message.event)
@@ -1621,6 +1711,7 @@ class AnimationWorkspace(QObject, ObservableProperties):
         is_live = self.sampling_quality is SamplingQuality.fast
         conditioning, _ = process_regions(m.regions, bounds, self._model.layers.root, time=time)
         conditioning.language = m.prompt_translation_language
+        conditioning = m.apply_characters(conditioning)
         conditioning, ref_layers = m._add_reference_layers(conditioning)
         conditioning, loras, _prompt_meta = workflow.prepare_prompts(
             conditioning, m.style, seed, m.arch, None, ref_layers, is_live=is_live
@@ -1759,6 +1850,16 @@ _picture_roles = {
 def _with_layer_name(role: str, name: str):
     kind, sep, note = role.partition(":")
     return f'{kind} (layer "{name}"){sep}{note}'
+
+
+def cutout_mask(result: Image, bounds: Bounds, area: Bounds):
+    """A greyscale mask over `area`: the model's result inside `bounds`, hidden elsewhere."""
+    grey = result
+    if grey.extent != bounds.extent:
+        grey = Image.scale(grey, bounds.extent)
+    full = Image.create(area.extent, fill=Qt.GlobalColor.black)
+    full.draw_image(grey, (bounds.x - area.x, bounds.y - area.y), BlendMode.replace)
+    return Image(full._qimage.convertToFormat(QImage.Format.Format_Grayscale8))
 
 
 def _selection_position(area: Bounds, canvas: Bounds):

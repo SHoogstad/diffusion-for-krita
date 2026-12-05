@@ -417,6 +417,7 @@ class ResourceKind(Enum):
     model_patch = "Model Patch"
     upscaler = "Upscale"
     inpaint = "Inpaint model"
+    background_removal = "Background removal"
     embedding = "Textual Embedding"
     preprocessor = "Preprocessor"
     node = "custom node"

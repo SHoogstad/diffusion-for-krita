@@ -20,6 +20,7 @@ class WorkflowKind(Enum):
     upscale_tiled = 5
     control_image = 6
     custom = 7
+    remove_background = 8
 
 
 @dataclass
@@ -203,6 +204,7 @@ class WorkflowInput:
     color_match: float = 0.0
     nsfw_filter: float = 0.0
     custom_workflow: CustomWorkflowInput | None = None
+    tool_model: str = ""  # model file of a tool workflow, eg. background removal
 
     @property
     def extent(self):
@@ -251,7 +253,7 @@ class WorkflowInput:
 
     @property
     def cost(self):
-        if self.kind is WorkflowKind.control_image:
+        if self.kind in (WorkflowKind.control_image, WorkflowKind.remove_background):
             return 1
         if self.kind is WorkflowKind.upscale_simple:
             return 2

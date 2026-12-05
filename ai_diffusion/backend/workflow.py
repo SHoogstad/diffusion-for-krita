@@ -2088,6 +2088,23 @@ def prepare_upscale_simple(image: Image, model: str, factor: float):
     return i
 
 
+def remove_background(w: ComfyWorkflow, image: Image, model: str):
+    """Foreground mask of the image, sent as a grey image (white = keep)."""
+    img = w.load_image(image)
+    bg_model = w.add_cached("LoadBackgroundRemovalModel", 1, bg_removal_name=model)
+    mask = w.add("RemoveBackground", 1, bg_removal_model=bg_model, image=img)
+    w.send_image(w.mask_to_image(mask))
+    return w
+
+
+def prepare_remove_background(image: Image, model: str) -> WorkflowInput:
+    i = WorkflowInput(WorkflowKind.remove_background)
+    i.images = ImageInput.from_extent(image.extent)
+    i.images.initial_image = image
+    i.tool_model = model
+    return i
+
+
 def prepare_create_control_image(
     image: Image,
     mode: ControlMode,
@@ -2181,6 +2198,8 @@ def create(i: WorkflowInput, models: ClientModels, comfy_mode=ComfyRunMode.serve
             bounds=i.inpaint.target_bounds if i.inpaint else None,
             seed=i.sampling.seed if i.sampling else -1,
         )
+    elif i.kind is WorkflowKind.remove_background:
+        return remove_background(workflow, i.image, i.tool_model)
     elif i.kind is WorkflowKind.custom:
         seed = ensure(i.sampling).seed
         return expand_custom(

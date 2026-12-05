@@ -230,6 +230,16 @@ class ClientModels:
         models.resources = data.get("resources", {})
         return models
 
+    @property
+    def background_removal(self) -> list[str]:
+        """Background removal models on the server (ComfyUI 0.45+, models/background_removal)."""
+        return self.node_inputs.options("LoadBackgroundRemovalModel", "bg_removal_name")
+
+    @property
+    def default_background_removal(self):
+        files = self.background_removal
+        return next((f for f in files if "birefnet" in f.lower()), files[0] if files else None)
+
     def resource(
         self, kind: ResourceKind, identifier: ControlMode | UpscalerName | str, arch: Arch
     ):
