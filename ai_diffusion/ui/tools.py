@@ -12,8 +12,10 @@ from ..model import comic
 from ..model.characters import Character, CharacterSheet
 from ..model.model import DocumentModel, Error, ErrorKind
 from ..model.prompt_enhance import DescribeMode
+from ..model.root import root
 from ..qt.QtCore import QSize
 from ..qt.QtWidgets import (
+    QActionGroup,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -33,6 +35,7 @@ from ..qt.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from ..settings import settings
 from ..util import ensure
 from . import theme
 
@@ -94,6 +97,7 @@ class ToolsButton(QToolButton):
             + _("With a selection only the selected part is kept."),
             self._remove_background,
         )
+        self._add_background_models(menu)
 
         menu.addSection(_("Characters"))
         self._action(
@@ -139,6 +143,27 @@ class ToolsButton(QToolButton):
     def _report(self, e: Exception):
         if self.model:
             self.model.error = Error(ErrorKind.plugin_error, str(e))
+
+    def _add_background_models(self, menu: QMenu):
+        client = root.connection.client_if_connected
+        files = client.models.background_removal if client else []
+        if len(files) < 2 or client is None:
+            return
+        current = client.models.background_removal_model(settings.background_removal_model)
+        sub = ensure(menu.addMenu(theme.icon("remove-background"), _("Background removal model")))
+        sub.setToolTipsVisible(True)
+        group = QActionGroup(sub)
+        for file in files:
+            action = ensure(sub.addAction(client.models.background_removal_label(file)))
+            action.setToolTip(file)
+            action.setCheckable(True)
+            action.setChecked(file == current)
+            action.triggered.connect(partial(self._set_background_model, file))
+            group.addAction(action)
+
+    def _set_background_model(self, file: str):
+        settings.background_removal_model = file
+        settings.save()
 
     def _remove_background(self):
         if self.model:

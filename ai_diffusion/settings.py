@@ -413,6 +413,13 @@ class Settings(QObject):
         ),
     )
 
+    background_removal_model: str
+    _background_removal_model = Setting(
+        _("Background Removal Model"),
+        "",
+        _("Model file used by Tools > Remove background. Empty: the best one on the server."),
+    )
+
     prompt_enhancer_unload: bool
     _prompt_enhancer_unload = Setting(
         _("Unload Language Model"),
