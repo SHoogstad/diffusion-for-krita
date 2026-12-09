@@ -237,8 +237,44 @@ class ClientModels:
 
     @property
     def default_background_removal(self):
+        """Best model on the server: BiRefNet v2 general (DIS5K), v2 lite, v1, v2 specialists, others."""
         files = self.background_removal
-        return next((f for f in files if "birefnet" in f.lower()), files[0] if files else None)
+
+        def rank(f: str):
+            name = f.lower()
+            if "birefnet" not in name:
+                return 9
+            if "v2" not in name:
+                return 2
+            if "cod" in name or "hrsod" in name:
+                return 3  # specialists: camouflaged objects, high-res photos
+            return 1 if "lite" in name else 0
+
+        return min(files, key=rank) if files else None
+
+    def background_removal_model(self, choice: str = ""):
+        """The chosen model if the server has it, otherwise the default."""
+        if choice and choice in self.background_removal:
+            return choice
+        return self.default_background_removal
+
+    @staticmethod
+    def background_removal_label(file: str):
+        """Readable name of a background removal model file."""
+        name = file.lower()
+        if "birefnet" in name and "v2" in name:
+            if "lite" in name:
+                return _("BiRefNet v2 Lite (faster)")
+            if "hrsod" in name:
+                return _("BiRefNet v2 HRSOD (high-resolution photos)")
+            if "cod" in name:
+                return _("BiRefNet v2 COD (camouflaged objects)")
+            if "dis" in name:
+                return _("BiRefNet v2 (fine detail: hair, wires)")
+            return "BiRefNet v2"
+        if name.startswith("birefnet."):
+            return "BiRefNet v1"
+        return file.rsplit(".", 1)[0]
 
     def resource(
         self, kind: ResourceKind, identifier: ControlMode | UpscalerName | str, arch: Arch

@@ -27,6 +27,7 @@ from ai_diffusion.model.model import DocumentModel, cutout_mask
 from ai_diffusion.model.prompt_history import PromptHistory, menu_label
 from ai_diffusion.persistence import ModelSync
 from ai_diffusion.qt.QtCore import Qt
+from ai_diffusion.settings import settings
 
 from .conftest import qtapp
 from .test_model import _model_env, _wait_for_enqueue, _wait_for_job_state
@@ -271,6 +272,70 @@ def test_background_removal_models():
     assert any(m.kind is ResourceKind.background_removal for m in optional_models)
 
 
+V2_FILES = [
+    "birefnet.safetensors",
+    "birefnet_v2_cod_bf16.safetensors",
+    "birefnet_v2_dis5k_bf16.safetensors",
+    "birefnet_v2_hrsod_bf16.safetensors",
+    "birefnet_v2_lite_dis5k_bf16.safetensors",
+]
+
+
+def _bg_models(files: list[str]):
+    models = ClientModels()
+    options = {"required": {"bg_removal_name": [files]}}
+    models.node_inputs = ComfyObjectInfo({"LoadBackgroundRemovalModel": {"input": options}})
+    return models
+
+
+def test_background_removal_v2_default():
+    assert _bg_models(V2_FILES).default_background_removal == "birefnet_v2_dis5k_bf16.safetensors"
+    lite = ["birefnet.safetensors", "birefnet_v2_lite_dis5k_bf16.safetensors"]
+    assert _bg_models(lite).default_background_removal == lite[1]
+    special = ["birefnet.safetensors", "birefnet_v2_cod_bf16.safetensors"]
+    assert _bg_models(special).default_background_removal == "birefnet.safetensors"
+    assert _bg_models([
+        "birefnet_v2_hrsod_bf16.safetensors",
+        "x.pth",
+    ]).default_background_removal == ("birefnet_v2_hrsod_bf16.safetensors")
+
+
+def test_background_removal_choice():
+    models = _bg_models(V2_FILES)
+    assert models.background_removal_model("") == "birefnet_v2_dis5k_bf16.safetensors"
+    assert models.background_removal_model("birefnet_v2_cod_bf16.safetensors") == (
+        "birefnet_v2_cod_bf16.safetensors"
+    )
+    # chosen file not on this server: fall back to the default
+    assert (
+        models.background_removal_model("gone.safetensors") == "birefnet_v2_dis5k_bf16.safetensors"
+    )
+    assert ClientModels().background_removal_model("birefnet.safetensors") is None
+
+
+def test_background_removal_labels():
+    labels = [ClientModels.background_removal_label(f) for f in V2_FILES]
+    assert labels[0] == "BiRefNet v1"
+    assert all(label.startswith("BiRefNet v2") for label in labels[1:])
+    assert len(set(labels)) == len(labels)
+    assert ClientModels.background_removal_label("rmbg-2.0.safetensors") == "rmbg-2.0"
+
+
+def test_background_removal_v2_downloads():
+    files = {
+        f.name: f.url
+        for m in optional_models
+        if m.kind is ResourceKind.background_removal
+        for f in m.files
+    }
+    for name in V2_FILES:
+        assert name in files
+        assert (
+            len(next(m for m in optional_models if m.files[0].name == name).files[0].sha256) == 64
+        )
+    assert "Comfy-Org/BiRefNet-v2" in files["birefnet_v2_dis5k_bf16.safetensors"]
+
+
 def test_remove_background_workflow():
     image = Image.create(Extent(64, 48), fill=Qt.GlobalColor.white)
     input = workflow.prepare_remove_background(image, "birefnet.safetensors")
@@ -309,6 +374,16 @@ async def test_remove_background(workflows_dir: Path):
         (input,) = await _wait_for_enqueue(client, 1)
         assert input.kind is WorkflowKind.remove_background
         assert input.tool_model == "birefnet.safetensors"
+
+        # the chosen model is used when the server has it
+        client.models.node_inputs = _bg_models(V2_FILES).node_inputs
+        try:
+            settings.background_removal_model = "birefnet_v2_lite_dis5k_bf16.safetensors"
+            assert model.remove_background() is not None
+            (_, chosen) = await _wait_for_enqueue(client, 2)
+            assert chosen.tool_model == "birefnet_v2_lite_dis5k_bf16.safetensors"
+        finally:
+            settings.background_removal_model = ""
         assert input.image.extent == bounds.extent
         await asyncio.sleep(0)
         assert job.id is not None

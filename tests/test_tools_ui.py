@@ -74,6 +74,21 @@ def texts(menu):
 menu = gen.tools_button._menu
 menu.aboutToShow.emit()
 assert "Remove background" in texts(menu) and "Comic panels..." in texts(menu), texts(menu)
+assert "Background removal model" not in texts(menu)  # mock server has no models
+
+from ai_diffusion.backend.comfy_workflow import ComfyObjectInfo
+from ai_diffusion.settings import settings
+files = ["birefnet.safetensors", "birefnet_v2_dis5k_bf16.safetensors", "birefnet_v2_lite_dis5k_bf16.safetensors"]
+options = {"required": {"bg_removal_name": [files]}}
+root.connection.client.models.node_inputs = ComfyObjectInfo({"LoadBackgroundRemovalModel": {"input": options}})
+menu.aboutToShow.emit()
+bg = next(a.menu() for a in menu.actions() if a.text() == "Background removal model")
+assert [a.text() for a in bg.actions() if a.isChecked()] == ["BiRefNet v2 (fine detail: hair, wires)"]
+next(a for a in bg.actions() if a.toolTip() == files[2]).trigger()
+assert settings.background_removal_model == files[2]
+menu.aboutToShow.emit()
+bg = next(a.menu() for a in menu.actions() if a.text() == "Background removal model")
+assert [a.toolTip() for a in bg.actions() if a.isChecked()] == [files[2]]
 insert = next(a.menu() for a in menu.actions() if a.text() == "Insert character")
 insert.actions()[0].trigger()
 assert "@Gina" in model.regions.positive, model.regions.positive

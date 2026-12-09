@@ -724,10 +724,12 @@ class DocumentModel(QObject, ObservableProperties):
         makes a transparency mask for the layer. With a selection, only the selected part is kept."""
         try:
             client = self._connection.client
-            model_file = client.models.default_background_removal
+            model_file = client.models.background_removal_model(settings.background_removal_model)
             if model_file is None:
                 msg = _("No background removal model on the server.")
-                msg += " " + _("Put birefnet.safetensors into ComfyUI/models/background_removal.")
+                msg += " " + _(
+                    "Put a BiRefNet model (eg. birefnet_v2_dis5k_bf16.safetensors) into ComfyUI/models/background_removal."
+                )
                 raise PluginError(msg)
             layer = self.layers.active
             if layer.type.is_mask and layer.parent_layer is not None:

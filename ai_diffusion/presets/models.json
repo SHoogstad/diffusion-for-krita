@@ -983,12 +983,56 @@
     },
     {
       "id": "background_removal-birefnet-all",
-      "name": "Background Removal (BiRefNet)",
+      "name": "Background Removal (BiRefNet v1)",
       "files": [
         {
           "path": "models/background_removal/birefnet.safetensors",
           "url": "https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors",
           "sha256": "9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154"
+        }
+      ]
+    },
+    {
+      "id": "background_removal-birefnet_v2_dis5k-all",
+      "name": "Background Removal (BiRefNet v2, fine detail)",
+      "files": [
+        {
+          "path": "models/background_removal/birefnet_v2_dis5k_bf16.safetensors",
+          "url": "https://huggingface.co/Comfy-Org/BiRefNet-v2/resolve/main/background_removal/birefnet_v2_dis5k_bf16.safetensors",
+          "sha256": "173c6334faa6e6622a08fbc7ecc69187ccf797323006be9cd51aae31d85a18e1"
+        }
+      ]
+    },
+    {
+      "id": "background_removal-birefnet_v2_lite_dis5k-all",
+      "name": "Background Removal (BiRefNet v2 Lite, faster)",
+      "files": [
+        {
+          "path": "models/background_removal/birefnet_v2_lite_dis5k_bf16.safetensors",
+          "url": "https://huggingface.co/Comfy-Org/BiRefNet-v2/resolve/main/background_removal/birefnet_v2_lite_dis5k_bf16.safetensors",
+          "sha256": "a48ac78f2032585406560961102e9a217d424c80649ebc737a42d5c09dbc212a"
+        }
+      ]
+    },
+    {
+      "id": "background_removal-birefnet_v2_hrsod-all",
+      "name": "Background Removal (BiRefNet v2 HRSOD, high-res photos)",
+      "files": [
+        {
+          "path": "models/background_removal/birefnet_v2_hrsod_bf16.safetensors",
+          "url": "https://huggingface.co/Comfy-Org/BiRefNet-v2/resolve/main/background_removal/birefnet_v2_hrsod_bf16.safetensors",
+          "sha256": "4381665909516655f8c9c12b0182e044f0f24824a6a2ef0ec70ce34c8c6e0ee0"
+        }
+      ]
+    },
+    {
+      "id": "background_removal-birefnet_v2_cod-all",
+      "name": "Background Removal (BiRefNet v2 COD, camouflaged objects)",
+      "files": [
+        {
+          "path": "models/background_removal/birefnet_v2_cod_bf16.safetensors",
+          "url": "https://huggingface.co/Comfy-Org/BiRefNet-v2/resolve/main/background_removal/birefnet_v2_cod_bf16.safetensors",
+          "sha256": "ed154cac39f6b67e54da65934902d79d15c414bdd056cb57e03cae8bbc256842"
         }
       ]
     }
