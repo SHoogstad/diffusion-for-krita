@@ -439,6 +439,18 @@ class ComfyWorkflow:
         elif scheduler == "p_h3":
             # P-H3-Image is distilled to this fixed 8-step grid, the step count is ignored
             return self.add("ManualSigmas", 1, sigmas=PH3_SIGMAS)
+        elif scheduler == "ideogram4":
+            extent = (extent or Extent(1024, 1024)).at_least(256)
+            return self.add(
+                "Ideogram4Scheduler",
+                output_count=1,
+                steps=steps,
+                width=extent.width,
+                height=extent.height,
+                mu=1.25,  # Ideogram 4.6 profile, the node defaults are for 4.0
+                std=2.25,
+                alpha=0.25,
+            )
         elif scheduler == "flux2":
             extent = extent or Extent(1024, 1024)
             return self.add(
@@ -600,7 +612,7 @@ class ComfyWorkflow:
         w, h = extent.width, extent.height
         if arch.is_flux_like or arch.is_qwen_like or arch in (Arch.sd3, Arch.chroma, Arch.zimage):
             return self.add("EmptySD3LatentImage", 1, width=w, height=h, batch_size=batch_size)
-        if arch.is_flux2 or arch.is_fibo2 or arch in (Arch.ernie, Arch.moss):
+        if arch.is_flux2 or arch.is_fibo2 or arch in (Arch.ernie, Arch.moss, Arch.ideogram46):
             return self.add("EmptyFlux2LatentImage", 1, width=w, height=h, batch_size=batch_size)
         else:
             return self.add("EmptyLatentImage", 1, width=w, height=h, batch_size=batch_size)
@@ -796,6 +808,45 @@ class ComfyWorkflow:
             args[f"images.image_{i + 1}"] = image
         positive, negative, _ = self.add("TextEncodeFibo2", 3, **args)
         return ConditioningOutput(positive, negative)
+
+    # Ideogram 4.6 (native ComfyUI nodes)
+
+    def ideogram_magic_prompt(
+        self, clip: Output, prompt: str | Output, images: list[Output], extent: Extent | None
+    ):
+        """Rewrites a prompt into the JSON caption Ideogram 4.6 was trained on. `clip` needs the
+        magic prompt LoRA. With images it writes an edit instruction, the first one is edited."""
+        assert len(images) <= 50, "Ideogram 4.6 magic prompt supports a maximum of 50 images"
+        args: dict[str, Any] = {f"images.image{i + 1}": image for i, image in enumerate(images)}
+        if extent is not None and not images:  # only used for the aspect ratio
+            args.update(width=extent.width, height=extent.height)
+        return self.add(
+            "Ideogram46MagicPrompt",
+            1,
+            clip=clip,
+            prompt=prompt,
+            # Fixed seed: ComfyUI keeps the caption while the prompt stays the same, writing a new
+            # one for every image would take longer than generating it.
+            seed=42,
+            max_length=8192,
+            temperature=0.7,
+            top_k=20,
+            top_p=0.8,
+            **args,
+        )
+
+    def ideogram_snapback(self, image: Output, reference: Output):
+        """Restores the pixels of `reference` which an edit did not (noticeably) change."""
+        return self.add(
+            "Ideogram46Snapback",
+            1,
+            image=image,
+            reference=reference,
+            change_threshold=15.0,
+            blur=8.0,
+            feather=60.0,
+            shade_match=True,
+        )
 
     # P-H3-Image (native ComfyUI nodes)
 

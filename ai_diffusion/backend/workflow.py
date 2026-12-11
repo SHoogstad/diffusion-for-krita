@@ -207,7 +207,14 @@ def load_checkpoint_with_lora(w: ComfyWorkflow, checkpoint: CheckpointInput, mod
     if arch.supports_attention_guidance and checkpoint.self_attention_guidance:
         model = w.apply_self_attention_guidance(model)
 
-    return model, Clip(clip, arch), vae
+    rewriter = None
+    if arch is Arch.ideogram46 and checkpoint.prompt_upsampler:
+        # The magic prompt LoRA turns the text encoder into a prompt rewriter. It must not be
+        # applied for encoding the prompt.
+        if magic_prompt := models.for_arch(arch).lora.find("magic_prompt"):
+            _, rewriter = w.load_lora(model, clip, magic_prompt, 0.0, 1.0)
+
+    return model, Clip(clip, arch, rewriter), vae
 
 
 def vae_encode(w: ComfyWorkflow, vae: Output, image: Output, tiled: bool):
@@ -330,6 +337,7 @@ class Control:
 class Clip(NamedTuple):
     model: Output
     arch: Arch
+    rewriter: Output | None = None  # language model which expands prompts (Ideogram 4.6)
 
 
 class TextPrompt:
@@ -338,6 +346,7 @@ class TextPrompt:
     # Cached values to avoid re-encoding the same text for multiple regions and passes
     _output: Output | None = None
     _clip: Clip | None = None  # can be different due to Lora hooks
+    _caption: str | Output | None = None  # rewritten prompt, shared by all passes
 
     def __init__(self, text: str, language: str):
         self.text = text
@@ -373,6 +382,37 @@ class TextPrompt:
                 self._output = w.conditioning_zero_out(self._output)
             self._clip = clip
         return self._output
+
+    def caption(
+        self,
+        w: ComfyWorkflow,
+        clip: Clip,
+        style_prompt: str,
+        images: list[Output],
+        extent: Extent | None,
+    ):
+        """The JSON caption Ideogram 4.6 reads, written by its magic prompt rewriter. Prompts which
+        already are a caption are used as they are, without rewriter the plain text is."""
+        if self._caption is None:
+            if is_json_caption(self.text):
+                self._caption = self.text.strip()
+            else:
+                self._caption = self.prepare(w, style_prompt)
+                if clip.rewriter is not None and self.text.strip():
+                    self._caption = w.ideogram_magic_prompt(
+                        clip.rewriter, self._caption, images, extent
+                    )
+        return self._caption
+
+
+def is_json_caption(text: str):
+    text = text.strip()
+    if not text.startswith("{"):
+        return False
+    try:
+        return isinstance(json.loads(text), dict)
+    except json.JSONDecodeError:
+        return False
 
 
 @dataclass
@@ -521,6 +561,14 @@ def apply_reference_conditioning(
             for extra_image in extra_images:
                 latent = vae_encode(w, vae, extra_image, tiled_vae)
                 prompt = add_ref(prompt, latent)
+        case Arch.ideogram46:
+            if cond.edit_reference and input_image:
+                input_latent = vae_encode(w, vae, input_image, tiled_vae)
+                prompt = add_ref(prompt, input_latent)
+            for extra_image in extra_images:  # reference tokens are 32x32 pixels
+                extra_image = w.scale_to_megapixels(extra_image, 1.0, 32)
+                latent = vae_encode(w, vae, extra_image, tiled_vae)
+                prompt = add_ref(prompt, latent)
         case Arch.flux_k | Arch.qwen_e:
             if len(extra_images) > 0:
                 if cond.edit_reference and input_image:
@@ -584,6 +632,13 @@ def encode_prompt(
             positive = cond.positive.prepare(w, cond.style_prompt)
             negative = cond.negative.prepare(w) if cond.negative else ""
             prompt = w.text_encode_fibo2(clip.model, ref_images, positive, negative)
+            return apply_reference_conditioning(w, prompt, image, cond, vae, arch, tiled_vae)
+        elif arch is Arch.ideogram46:
+            extent = shape if isinstance(shape, Extent) else shape.target_extent
+            caption = cond.positive.caption(w, clip, cond.style_prompt, ref_images, extent)
+            positive = w.clip_text_encode(clip.model, caption)
+            negative = cond.negative.encode(w, clip) if cond.negative else positive
+            prompt = ConditioningOutput(positive, negative)
             return apply_reference_conditioning(w, prompt, image, cond, vae, arch, tiled_vae)
         else:
             positive = cond.positive.encode(w, clip, cond.style_prompt, ref_images)
@@ -1597,6 +1652,8 @@ def refine(
     sampler = w.sampler_custom_advanced(model, prompt, latent_batch, models.arch, **sampler_params)
     sampler = pack_latent_layers(w, sampler, misc)
     out_image = vae_decode(w, vae, sampler, checkpoint.tiled_vae)
+    if models.arch is Arch.ideogram46 and cond.edit_reference:
+        out_image = w.ideogram_snapback(out_image, in_image)
     out_image = w.nsfw_filter(out_image, sensitivity=misc.nsfw_filter)
     out_image = scale_to_target(extent, w, out_image, models)
     w.send_image(out_image)
@@ -1949,6 +2006,7 @@ _layer_replace = {
     Arch.fibo2_e: "<image_{}>",
     Arch.h3: "<Picture {}>",
     Arch.ph3: "<Picture {}>",
+    Arch.ideogram46: "image {}",
 }
 _control_instructions = {
     ControlMode.style: "Apply the style from {}.",
@@ -2097,6 +2155,8 @@ def prepare(
     i.models.dynamic_caching = perf.dynamic_caching
     i.models.tiled_vae = perf.tiled_vae
     arch = i.models.version = resolve_arch(style, models)
+    if arch is Arch.ideogram46 and is_live:
+        i.models.prompt_upsampler = False  # takes much longer than generating the image
 
     _check_server_has_models(i.models, i.conditioning.regions, models, files, style.name)
     _check_inpaint_model(inpaint, arch, models)
@@ -2144,6 +2204,8 @@ def prepare(
     elif kind is WorkflowKind.refine_region:
         assert isinstance(canvas, Image) and mask and inpaint and style
         allow_2pass = strength >= 0.7
+        if arch is Arch.ideogram46 and cond.edit_reference:
+            allow_2pass = False  # the second pass would not see the image being edited
         i.images, i.batch_count = resolution.prepare_image(
             canvas, arch, style, perf, downscale=allow_2pass
         )

@@ -260,6 +260,22 @@ _builtin: dict[str, str] = {
         "felt hat to the subject.' or 'Remove the book from the subject's hands.'. "
         + _references("<image_{}>"),
     ),
+    # docs.comfy.org, Ideogram 4.6: quote the words to print and say where they sit, hex codes
+    # instead of color names. Its magic prompt writes the final caption on generate, so this only
+    # completes the request. Edits: describe the change, not the whole picture, say what must not
+    # move.
+    "ideogram46": _natural(
+        "Ideogram 4.6, which is strong at text, posters and graphic design",
+        "one clear paragraph of 60 to 150 words: the medium first, then subject, composition "
+        "and where each element sits, lighting and colors",
+        "Exact colors may be given as hex codes (eg. #1E90FF). For every text in the image say "
+        "where it sits and how big it is. " + _quoted_text,
+    ),
+    "ideogram46-edit": _edit(
+        "Ideogram 4.6",
+        "Describe only what changes, not the whole picture, and say what must stay as it is. "
+        + _references("image {}"),
+    ),
     "ph3": _ph3,
     "ph3-edit": _ph3_edit,
 }

@@ -110,6 +110,13 @@
         "minimum_steps": 3,
         "cfg": 5.0
     },
+    "Ideogram 4.6 - 12 steps": {
+        "sampler": "euler",
+        "scheduler": "ideogram4",
+        "steps": 12,
+        "minimum_steps": 4,
+        "cfg": 1.0
+    },
     "MiniMax-H3 - 6 steps": {
         "sampler": "euler",
         "scheduler": "simple",

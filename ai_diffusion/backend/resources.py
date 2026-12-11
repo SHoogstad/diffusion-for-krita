@@ -13,7 +13,7 @@ from typing import Any, NamedTuple
 version = "1.54.0"
 
 comfy_url = "https://github.com/comfyanonymous/ComfyUI"
-comfy_version = "989d93d0d968e704c589ce0146bb18c77f6b50cc"  # v0.45.0
+comfy_version = "96489a738aa2b10cf8505d63348543d5d9e0595a"  # v0.48.0
 
 
 class CustomNode(NamedTuple):
@@ -98,6 +98,7 @@ class Arch(Enum):
     fibo2_e = "Fibo 2 Edit"
     h3 = "MiniMax-H3-Image"
     ph3 = "P-H3-Image"
+    ideogram46 = "Ideogram 4.6"
 
     auto = "Automatic"
     all = "All"
@@ -151,6 +152,12 @@ class Arch(Enum):
             return Arch.moss
         if string in {"fibo2", "fibo-2"} or (string == "unknown" and "fibo" in filename):
             return Arch.fibo2_e if "edit" in filename else Arch.fibo2
+        if string in {"ideogram46", "ideogram-4.6"} or (
+            # Ideogram 4.0 is not supported, it needs a second model for the unconditional pass
+            string in {"unknown", "ideogram4", "ideogram-4"}
+            and any(s in filename for s in _ideogram46_names)
+        ):
+            return Arch.ideogram46
         if string in {"p-h3-image", "ph3"} or (
             string in {"unknown", "minimax-h3", "minimax_h3"}
             and any(s in filename for s in ("p-h3-image", "p_h3_image", "ph3"))
@@ -237,7 +244,8 @@ class Arch(Enum):
 
     @property
     def supports_edit(self):  # includes text-to-image models that can also edit
-        return self.is_edit or self.is_flux2 or self in [Arch.qwen2, Arch.fibo2, Arch.h3, Arch.ph3]
+        hybrid = [Arch.qwen2, Arch.fibo2, Arch.h3, Arch.ph3, Arch.ideogram46]
+        return self.is_edit or self.is_flux2 or self in hybrid
 
     @property
     def is_sdxl_like(self):
@@ -263,6 +271,8 @@ class Arch(Enum):
             return ["MiniMaxH3ImageConditioning"]
         if self is Arch.ph3:  # ComfyUI 0.44+
             return ["PH3ImageConditioning", "MiniMaxH3SigmaShift"]
+        if self is Arch.ideogram46:  # ComfyUI 0.48+
+            return ["Ideogram4Scheduler", "Ideogram46MagicPrompt", "Ideogram46Snapback"]
         return []
 
     @property
@@ -276,6 +286,8 @@ class Arch(Enum):
                 return "fibo2"
             case Arch.h3 | Arch.ph3:
                 return "minimax"
+            case Arch.ideogram46:
+                return "ideogram4"
         return None
 
     @property
@@ -301,7 +313,7 @@ class Arch(Enum):
                 return ["t5"]
             case Arch.qwen | Arch.qwen_e | Arch.qwen_e_p | Arch.qwen_l:
                 return ["qwen"]
-            case Arch.qwen2:
+            case Arch.qwen2 | Arch.ideogram46:
                 return ["qwen_3vl_8b"]
             case Arch.anima:
                 return ["qwen_3_06b"]
@@ -353,6 +365,8 @@ class Arch(Enum):
                 return "fibo2"
             case Arch.h3 | Arch.ph3:
                 return "minimax"
+            case Arch.ideogram46:
+                return "ideogram4"
         return None
 
     @property
@@ -391,9 +405,11 @@ class Arch(Enum):
             Arch.fibo2_e,
             Arch.h3,
             Arch.ph3,
+            Arch.ideogram46,
         ]
 
 
+_ideogram46_names = ("ideogram_4.6", "ideogram-4.6", "ideogram4.6", "ideogram_4_6", "ideogram46")
 _h3_image_names = ("minimax_h3_image", "minimax-h3-image", "minimaxh3image", "minimaxh3_image")
 
 
@@ -546,7 +562,8 @@ class ControlMode(Enum):
 
     def can_substitute_instruction(self, arch: Arch):
         """True if this control mode is covered by instruction-following edit models."""
-        if arch.is_flux2 or arch.is_fibo2 or arch in (Arch.qwen2, Arch.h3, Arch.ph3):
+        instructable = (Arch.qwen2, Arch.h3, Arch.ph3, Arch.ideogram46)
+        if arch.is_flux2 or arch.is_fibo2 or arch in instructable:
             return self in [
                 ControlMode.style,
                 ControlMode.composition,
@@ -928,6 +945,7 @@ search_paths: dict[str, list[str]] = {
     resource_id(ResourceKind.lora, Arch.flux_k, "turbo"): ["flux.1-turbo"],
     resource_id(ResourceKind.lora, Arch.anima, "turbo"): ["anima-turbo-lora"],
     resource_id(ResourceKind.lora, Arch.ph3, "p_h3_image"): ["p-h3-image_lora"],
+    resource_id(ResourceKind.lora, Arch.ideogram46, "magic_prompt"): ["ideogram_4.6_magic_prompt_lora", "ideogram*4*6*magic*prompt"],
     resource_id(ResourceKind.lora, Arch.sd15, ControlMode.face): ["ip-adapter-faceid-plusv2_sd15_lora", "ip-adapter-faceid-plus_sd15_lora"],
     resource_id(ResourceKind.lora, Arch.sdxl, ControlMode.face): ["ip-adapter-faceid-plusv2_sdxl_lora", "ip-adapter-faceid_sdxl_lora"],
     resource_id(ResourceKind.lora, Arch.flux, ControlMode.depth): ["flux1-depth"],
@@ -988,6 +1006,7 @@ search_paths: dict[str, list[str]] = {
     resource_id(ResourceKind.vae, Arch.fibo2_e, "default"): ["flux2"],
     resource_id(ResourceKind.vae, Arch.h3, "default"): ["minimax_h3_image_vae"],
     resource_id(ResourceKind.vae, Arch.ph3, "default"): ["p-h3-image_vae"],
+    resource_id(ResourceKind.vae, Arch.ideogram46, "default"): ["flux2"],
 }
 # fmt: on
 
@@ -1037,6 +1056,8 @@ required_resource_ids = {
     ResourceId(ResourceKind.vae, Arch.h3, "default"),
     ResourceId(ResourceKind.text_encoder, Arch.ph3, "p_h3_image"),
     ResourceId(ResourceKind.vae, Arch.ph3, "default"),
+    ResourceId(ResourceKind.text_encoder, Arch.ideogram46, "qwen_3vl_8b"),
+    ResourceId(ResourceKind.vae, Arch.ideogram46, "default"),
 }
 
 recommended_resource_ids = [

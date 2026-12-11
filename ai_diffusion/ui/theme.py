@@ -461,7 +461,7 @@ _badges = {
     "illu-v": ("IV", "b"), "anima": ("AN", "b"), "flux": ("FX", "r"), "flux-k": ("FK", "r"),
     "flux-2": ("F2", "r"), "chroma": ("CH", "r"), "krea2": ("K2", "r"), "qwen": ("QW", "b"),
     "z-image": ("ZI", "r"), "ernie": ("ER", "b"), "moss": ("MS", "r"), "fibo2": ("FB", "b"),
-    "h3": ("H3", "r"),
+    "h3": ("H3", "r"), "ideogram": ("ID", "b"),
 }  # fmt: skip
 _badge_cache: dict[str, QIcon] = {}
 
@@ -561,6 +561,8 @@ def checkpoint_icon(arch: Arch, format: FileFormat | None = None, client: Client
         return icon("sd-version-fibo2")
     elif arch in (Arch.h3, Arch.ph3):
         return icon("sd-version-h3")
+    elif arch is Arch.ideogram46:
+        return icon("sd-version-ideogram")
     else:
         log.warning(f"Unresolved SD version {arch}, cannot fetch icon")
         return icon("warning")

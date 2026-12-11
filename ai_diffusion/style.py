@@ -74,7 +74,7 @@ class StyleSettings:
         _("Prompt Upsampler"),
         True,
         _(
-            "P-H3-Image: rewrite the prompt into the detailed prompt the model works best with, using its prompt upsampler (p-h3-image_prompt_upsampler in text_encoders). Turn off to use the prompt as it is."
+            "P-H3-Image, Ideogram 4.6: rewrite the prompt into the detailed prompt the model works best with, using its own prompt upsampler (p-h3-image_prompt_upsampler in text_encoders, ideogram_4.6_magic_prompt_lora in loras). Turn off to use the prompt as it is."
         ),
     )
 
