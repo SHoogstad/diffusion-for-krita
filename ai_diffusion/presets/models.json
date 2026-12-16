@@ -203,6 +203,7 @@
       "id": [
         "vae-default-flux2_4b",
         "vae-default-moss",
+        "vae-default-ideogram46",
         "vae-default-fibo2",
         "vae-default-fibo2_e"
       ],
@@ -258,7 +259,10 @@
       ]
     },
     {
-      "id": "text_encoder-qwen_3vl_8b-qwen2",
+      "id": [
+        "text_encoder-qwen_3vl_8b-qwen2",
+        "text_encoder-qwen_3vl_8b-ideogram46"
+      ],
       "name": "Qwen3-VL 8B [int8]",
       "files": [
         {

@@ -70,6 +70,27 @@ regions, control layers and upscaling, with [ComfyUI](https://github.com/comfyan
 * MiniMax-H3 video checkpoints (FL2VA, Ref2VA) are not a base model of their own any more. They only run
   P-H3-Image through its LoRA (style **P-H3-Image (MiniMax-H3 + LoRA)**).
 
+### <a name="ideogram-46"></a> Ideogram 4.6
+* **Ideogram 4.6** generates and edits images in one checkpoint, and is strong at text, posters and layouts. Put
+  the words to print in double quotes, say where they sit, and give exact colors as hex codes (`#1E90FF`).
+* It runs **12 steps without CFG** on its own schedule (preset **Ideogram 4.6 - 12 steps**, scheduler
+  `ideogram4`). Canvases from 1 to 4 MP are generated at their own size.
+* **Edit** changes the canvas by instruction; the canvas is `image 1` in the prompt, reference images are
+  `image 2` and up. Edits of the whole canvas end with Ideogram's *Snapback*, which restores every pixel that
+  did not noticeably change. A very subtle change of the whole image can be partly undone by it.
+* **Prompt Upsampler** (style, checkpoint configuration) is Ideogram's *magic prompt*: a LoRA for the text encoder
+  that turns your prompt into the JSON caption the model was trained on. It is on by default if the LoRA is
+  installed and is skipped in Live mode. Writing the caption can take longer than the image itself (about two minutes
+  on a 12 GB Arc B580); more images from the same prompt reuse it. Turn it off to use your own words as they are.
+  A prompt that already is a JSON caption is never rewritten.
+* Needs **ComfyUI 0.48** or newer. The weights have a **non-commercial licence** and need a Hugging Face login, so the
+  plugin can't download them: accept the terms at
+  [ideogram-ai/Ideogram-4.6-dev-Comfy](https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy), then put
+  `ideogram_4.6_int8_convrot.safetensors` (9.6 GB) in `models/diffusion_models` and
+  `qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors` (0.8 GB) in `models/loras`. The text encoder
+  (`qwen3vl_8b_int8_convrot`, 9.4 GB, also used by Qwen Image 2.1) and the Flux 2 VAE are free to download.
+* Ideogram 4.0 checkpoints are not supported.
+
 ## <a name="interface"></a> Interface
 
 The docker has its own look. Pick it in *Configure ▸ Interface ▸ Look*; a change applies right away:
@@ -215,6 +236,7 @@ The style list shows each style's base model as an icon, and any LoRA you add mu
 | Z-Image, Qwen Image (incl. Edit), Chroma, Anima | |
 | MOSS-Image, Fibo 2, Fibo 2 Edit | See [MOSS-Image and Fibo 2](#moss-image-and-fibo-2) |
 | MiniMax-H3-Image, P-H3-Image | See [MiniMax-H3-Image](#minimax-h3-image) |
+| Ideogram 4.6 | See [Ideogram 4.6](#ideogram-46) |
 
 When you install the managed server you choose "workloads": the minimal set of models a base model needs.
 

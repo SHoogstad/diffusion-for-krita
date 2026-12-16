@@ -136,7 +136,7 @@ class ScaledExtent(NamedTuple):
 # Image resolution for diffusion should be divisible by this factor, either because it is the
 # required latent compression factor, or to avoid border artifacts with UNET models.
 def diffusion_multiple(arch: Arch):
-    return 32 if arch in (Arch.qwen2, Arch.h3, Arch.ph3) else 16
+    return 32 if arch in (Arch.qwen2, Arch.h3, Arch.ph3, Arch.ideogram46) else 16
 
 
 class CheckpointResolution(NamedTuple):
@@ -159,6 +159,7 @@ class CheckpointResolution(NamedTuple):
                 Arch.fibo2: (512, 1536, 832**2, 1088**2),  # trained at ~1 MP
                 Arch.fibo2_e: (512, 1536, 832**2, 1088**2),
                 Arch.ph3: (768, 2048, 1448**2, 2048**2),  # 2-4 MP, best at 4-8 MP
+                Arch.ideogram46: (512, 2048, 1024**2, 2048**2),  # 2 MP by default, up to 4 MP
             }
             default = (256, 2048, 512**2, 2048**2)
             if inpaint:

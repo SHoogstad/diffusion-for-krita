@@ -1054,7 +1054,7 @@ class StylePresets(SettingsTab):
         self._clip_skip_check.setEnabled(arch.supports_clip_skip)
         self._clip_skip.enabled = arch.supports_clip_skip and self.current_style.clip_skip > 0
         self._text_encoder.enabled = arch.supports_text_encoder_override
-        self._upsampler.enabled = arch is Arch.ph3
+        self._upsampler.enabled = arch in (Arch.ph3, Arch.ideogram46)
         self._zsnr.enabled = arch.supports_attention_guidance
         self._sag.enabled = arch.supports_attention_guidance
         self._show_resolution_widget()

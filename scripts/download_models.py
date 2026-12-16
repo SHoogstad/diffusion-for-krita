@@ -64,6 +64,7 @@ def list_models(
     fibo2=False,
     h3=False,
     ph3=False,
+    ideogram46=False,
     upscalers=False,
     tools=False,
     checkpoints=None,
@@ -111,6 +112,8 @@ def list_models(
         versions.append(Arch.h3)
     if ph3:  # very large, not part of --all
         versions.append(Arch.ph3)
+    if ideogram46 or all:
+        versions.append(Arch.ideogram46)
 
     def include_checkpoint(m: ModelResource):
         large = (Arch.h3, Arch.ph3)
@@ -329,6 +332,7 @@ if __name__ == "__main__":
     parser.add_argument("--fibo2", action="store_true", help="[Workload] everything needed to run Fibo 2 and Fibo 2 Edit (no checkpoints)")
     parser.add_argument("--h3", action="store_true", help="[Workload] everything needed to run MiniMax-H3-Image (17 GB; with --checkpoints +21 GB)")
     parser.add_argument("--ph3", action="store_true", help="[Workload] everything needed to run P-H3-Image (20 GB incl. prompt upsampler and LoRA; with --checkpoints +21 GB)")
+    parser.add_argument("--ideogram46", action="store_true", help="[Workload] text encoder and VAE for Ideogram 4.6 (the checkpoint and magic prompt LoRA need a Hugging Face login, download them by hand)")
     parser.add_argument("--checkpoints", action="store_true", dest="checkpoints", help="download all checkpoints for selected workloads")
     parser.add_argument("--controlnet", action="store_true", help="download ControlNet models for selected workloads")
     parser.add_argument("--checkpoint", action="append", choices=checkpoint_names, dest="checkpoint_list", help="download a specific checkpoint (can specify multiple times)")
@@ -390,6 +394,7 @@ if __name__ == "__main__":
         fibo2=args.fibo2,
         h3=args.h3,
         ph3=args.ph3,
+        ideogram46=args.ideogram46,
         upscalers=args.upscalers,
         tools=args.tools,
         checkpoints=checkpoints,
