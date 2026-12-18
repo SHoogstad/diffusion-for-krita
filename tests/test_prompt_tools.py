@@ -328,6 +328,7 @@ def test_openai_chat_with_pictures(qtapp, monkeypatch):
 
     monkeypatch.setattr(prompt_enhance, "_requests", Requests())
     monkeypatch.setattr(settings, "prompt_enhancer_url", "http://localhost:8089/v1")
+    monkeypatch.setattr(settings, "prompt_enhancer_model", "gemma")
     request = prompt_enhance.build_request(Arch.h3, "make it red", True, "", Extent(512, 512), True)
     images = [Image.create(Extent(64, 64)), Image.create(Extent(64, 32))]
     labels = ["<Picture 1>", "<Picture 2>"]
@@ -349,6 +350,85 @@ def test_openai_chat_with_pictures(qtapp, monkeypatch):
     # without pictures the message is plain text
     qtapp.run(prompt_enhance._openai_chat(request, [], []))
     assert calls[1][1] == url and calls[1][2]["messages"][-1]["content"] == request.user
+
+
+def test_parse_server_models():
+    parse = prompt_enhance.parse_server_models
+    llamacpp = {
+        "data": [
+            {"id": "gemma4-12b", "status": {"value": "unloaded"}},
+            {"id": "nomic-embed-text", "status": {"value": "loaded"}},
+            {"id": "qwen4-35b", "status": {"value": "loaded"}},
+        ]
+    }
+    assert parse(llamacpp) == ["qwen4-35b", "gemma4-12b"]
+    openai = {"object": "list", "data": [{"id": "gpt-5"}, {"id": "whisper-1"}, {"id": "o4"}]}
+    assert parse(openai) == ["gpt-5", "o4"]
+    lmstudio = {"data": [{"id": "a", "state": "not-loaded"}, {"id": "b", "state": "loaded"}]}
+    assert parse(lmstudio) == ["b", "a"]
+    assert parse({"models": [{"name": "llama3:8b", "model": "llama3:8b"}]}) == ["llama3:8b"]
+    assert parse({"data": []}) == [] and parse(None) == [] and parse({"error": "x"}) == []
+
+
+def test_openai_model_detection(qtapp, monkeypatch):
+    """An empty model setting asks the server once, a failed chat makes it look again."""
+    from ai_diffusion.settings import settings
+
+    gets, posts = [], []
+    models = {
+        "data": [
+            {"id": "big", "status": {"value": "unloaded"}},
+            {"id": "small", "status": {"value": "loaded"}},
+        ]
+    }
+
+    class Requests:
+        fail = False
+
+        async def get(self, url, timeout=None, bearer=None):
+            gets.append((url, bearer))
+            return models
+
+        async def http(self, method, url, data, timeout=None, bearer=None):
+            posts.append(data["model"])
+            if self.fail:
+                raise RuntimeError("model not found")
+            return {"choices": [{"message": {"content": "a fox"}}]}
+
+    requests = Requests()
+    monkeypatch.setattr(prompt_enhance, "_requests", requests)
+    monkeypatch.setattr(prompt_enhance, "_server_models", {})
+    monkeypatch.setattr(
+        settings, "prompt_enhancer_url", "http://localhost:8089/v1/chat/completions"
+    )
+    monkeypatch.setattr(settings, "prompt_enhancer_api_key", "key")
+    monkeypatch.setattr(settings, "prompt_enhancer_model", "")
+    request = prompt_enhance.build_request(Arch.sdxl, "a fox", False, "", Extent(512, 512), False)
+
+    assert prompt_enhance.cached_server_models() is None
+    qtapp.run(prompt_enhance._openai_chat(request, [], []))
+    qtapp.run(prompt_enhance._openai_chat(request, [], []))
+    assert posts == ["small", "small"]
+    assert gets == [("http://localhost:8089/v1/models", "key")]  # asked only once
+    assert prompt_enhance.cached_server_models() == ["small", "big"]
+
+    requests.fail = True
+    with pytest.raises(RuntimeError):
+        qtapp.run(prompt_enhance._openai_chat(request, [], []))
+    assert prompt_enhance.cached_server_models() is None
+    requests.fail = False
+    qtapp.run(prompt_enhance._openai_chat(request, [], []))
+    assert len(gets) == 2
+
+    monkeypatch.setattr(settings, "prompt_enhancer_model", " mine ")
+    qtapp.run(prompt_enhance._openai_chat(request, [], []))
+    assert posts[-1] == "mine" and len(gets) == 2
+
+    # servers which don't list their models still get a name
+    monkeypatch.setattr(settings, "prompt_enhancer_model", "")
+    monkeypatch.setattr(settings, "prompt_enhancer_url", "http://other:8080")
+    models = {"error": "not found"}
+    assert qtapp.run(prompt_enhance.openai_model()) == "default"
 
 
 def test_uses_layout():

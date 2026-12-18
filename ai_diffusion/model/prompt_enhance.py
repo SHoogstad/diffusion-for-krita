@@ -660,14 +660,94 @@ async def _comfy_generate(
 _requests: RequestManager | None = None
 
 
-async def _openai_chat(request: prompt_templates.Request, images: list[Image], labels: list[str]):
+def _manager():
     global _requests
     if _requests is None:
         _requests = RequestManager()
+    return _requests
+
+
+def _openai_base():
     base = settings.prompt_enhancer_url.strip().rstrip("/")
+    return base.removesuffix("/chat/completions")
+
+
+# Model lists of OpenAI-compatible servers also contain models which can't chat
+_non_chat_model = re.compile(
+    r"embed|rerank|whisper|transcri|tts|speech|dall-e|gpt-image|moderation|bge-|clip",
+    re.IGNORECASE,
+)
+
+
+def parse_server_models(reply) -> list[str]:
+    """Chat model names from a /models answer, the ones the server has loaded first.
+    Understands OpenAI, llama.cpp (router "status"), LM Studio ("state") and Ollama lists."""
+    if not isinstance(reply, dict):
+        return []
+    entries = reply.get("data")
+    if not isinstance(entries, list):
+        entries = reply.get("models")  # Ollama's /api/tags
+    if not isinstance(entries, list):
+        return []
+    loaded, others = [], []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("id") or entry.get("model") or entry.get("name")
+        if not isinstance(name, str) or not name or _non_chat_model.search(name):
+            continue
+        status = entry.get("status")
+        state = status.get("value") if isinstance(status, dict) else entry.get("state")
+        (loaded if state == "loaded" else others).append(name)
+    return list(dict.fromkeys(loaded + others))
+
+
+_server_models: dict[tuple[str, str], list[str]] = {}
+
+
+def _server_key():
+    return (_openai_base(), settings.prompt_enhancer_api_key.strip())
+
+
+def cached_server_models() -> list[str] | None:
+    """The models found on the LLM server the last time, None if it wasn't asked yet."""
+    return _server_models.get(_server_key())
+
+
+async def server_models(refresh=False) -> list[str]:
+    """The chat models of the OpenAI-compatible server, loaded ones first. Empty if the server
+    doesn't list them (some only serve one model and accept any name)."""
+    key = _server_key()
+    if not refresh and key in _server_models:
+        return _server_models[key]
+    base, api_key = key
+    if not base:
+        return []
+    try:
+        reply = await _manager().get(f"{base}/models", timeout=10, bearer=api_key or None)
+        models = parse_server_models(reply)
+    except Exception as e:
+        log.warning(f"Could not list the models of the LLM server {base}: {e}")
+        return []
+    _server_models[key] = models
+    log.info(f"LLM server {base} has models: {', '.join(models) or '(none listed)'}")
+    return models
+
+
+async def openai_model() -> str:
+    """The model name sent to the server: the one in the settings, or else the one it has loaded
+    (or the first one it lists)."""
+    if chosen := settings.prompt_enhancer_model.strip():
+        return chosen
+    models = await server_models()
+    return models[0] if models else "default"
+
+
+async def _openai_chat(request: prompt_templates.Request, images: list[Image], labels: list[str]):
+    base = _openai_base()
     if not base:
         raise RuntimeError(_("Set the LLM Server URL in Settings > Interface."))
-    url = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
+    url = f"{base}/chat/completions"
     content: str | list[dict] = request.user
     if images:
         content = []
@@ -681,7 +761,7 @@ async def _openai_chat(request: prompt_templates.Request, images: list[Image], l
         messages.insert(0, {"role": "system", "content": request.system})
     opts = request.options
     data = {
-        "model": settings.prompt_enhancer_model.strip() or "default",
+        "model": await openai_model(),
         "messages": messages,
         "temperature": opts.temperature,
         "max_tokens": max(_max_tokens(opts), 4096 if _thinking(opts) else 1024),
@@ -689,7 +769,11 @@ async def _openai_chat(request: prompt_templates.Request, images: list[Image], l
     }
     key = settings.prompt_enhancer_api_key.strip() or None
     log.info(f"Improving prompt with {url} (model {data['model']})")
-    reply = await _requests.http("POST", url, data, timeout=600, bearer=key)
+    try:
+        reply = await _manager().http("POST", url, data, timeout=600, bearer=key)
+    except Exception:
+        _server_models.pop(_server_key(), None)  # the model may be gone: look again next time
+        raise
     try:
         message = reply["choices"][0]["message"]
         return message.get("content") or ""

@@ -1135,6 +1135,7 @@ class LanguageModelSettings(SettingsTab):
             "prompt_enhancer_official", SwitchSetting(S._prompt_enhancer_official, parent=self)
         )
         cast(TextSetting, self._widgets["prompt_enhancer_api_key"]).set_password_mode()
+        cast(TextSetting, self._widgets["prompt_enhancer_model"]).set_placeholder(_("Automatic"))
         for w in ["prompt_enhancer_llm", *self._openai_settings]:
             self._widgets[w].indent = 1
         self._widgets["prompt_enhancer"].value_changed.connect(self._update_prompt_enhancer)
