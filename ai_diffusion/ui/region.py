@@ -487,6 +487,8 @@ class ActiveRegionWidget(QFrame):
     def _update_improve_tooltip(self):
         if settings.prompt_enhancer is PromptEnhancer.openai:
             name = _("OpenAI-compatible server")
+            if model := self._openai_model_name():
+                name += f" ({model})"
         else:
             name = prompt_enhance.llm_name(settings.prompt_enhancer_llm) or _("Automatic")
         text = f"{self._improve_help}\n" + _("Language model") + f": {name}\n"
@@ -517,6 +519,8 @@ class ActiveRegionWidget(QFrame):
         text = _("OpenAI-compatible server") + (f" ({server})" if server else "")
         tip = _("LM Studio, Ollama, llama.cpp... set it up in Settings > Interface")
         self._add_llm_action(group, text, tip, "", is_openai, openai=True)
+        if is_openai:
+            self._add_server_models_menu(menu)
         if client is None and not is_openai:
             note = ensure(menu.addAction(_("Connect to a server to list its language models")))
             note.setEnabled(False)
@@ -571,6 +575,56 @@ class ActiveRegionWidget(QFrame):
         action.setToolTip(tip)
         group.addAction(action)
         action.triggered.connect(partial(self._set_improve_llm, file, openai))
+
+    def _openai_model_name(self):
+        if chosen := settings.prompt_enhancer_model.strip():
+            return chosen
+        models = prompt_enhance.cached_server_models()
+        return _("Automatic") + (f": {models[0]}" if models else "")
+
+    def _add_server_models_menu(self, menu: QMenu):
+        sub = ensure(menu.addMenu(_("Server model") + f": {self._openai_model_name()}"))
+        sub.setToolTipsVisible(True)
+        sub.aboutToShow.connect(partial(self._fill_server_models_menu, sub))
+        eventloop.run(self._refresh_server_models(sub))
+
+    def _fill_server_models_menu(self, sub: QMenu):
+        sub.clear()
+        chosen = settings.prompt_enhancer_model.strip()
+        models = prompt_enhance.cached_server_models()
+        group = QActionGroup(sub)
+        auto = _("Automatic") + (f" ({models[0]})" if models else "")
+        entries = [(auto, "")] + [(m, m) for m in models or []]
+        if chosen and chosen not in (models or []):
+            entries.append((chosen, chosen))
+        for text, name in entries:
+            action = ensure(sub.addAction(text))
+            action.setCheckable(True)
+            action.setChecked(name == chosen)
+            if not name:
+                action.setToolTip(_("The model the server has loaded, or else the first one"))
+            group.addAction(action)
+            action.triggered.connect(partial(self._set_server_model, name))
+        if models is None:
+            note = ensure(sub.addAction(_("Asking the server for its models...")))
+            note.setEnabled(False)
+        elif not models:
+            note = ensure(sub.addAction(_("The server lists no models")))
+            note.setEnabled(False)
+
+    async def _refresh_server_models(self, sub: QMenu):
+        await prompt_enhance.server_models(refresh=True)
+        if not sip.isdeleted(sub):
+            sub.setTitle(_("Server model") + f": {self._openai_model_name()}")
+            if sub.isVisible():
+                self._fill_server_models_menu(sub)
+        if not sip.isdeleted(self):
+            self._update_improve_tooltip()
+
+    def _set_server_model(self, name: str, *args):
+        settings.prompt_enhancer_model = name
+        settings.save()
+        self._update_improve_tooltip()
 
     def _set_improve_llm(self, file: str, openai: bool, *args):
         settings.prompt_enhancer = PromptEnhancer.openai if openai else PromptEnhancer.comfy

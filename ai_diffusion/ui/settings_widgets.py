@@ -398,6 +398,9 @@ class TextSetting(SettingWidget):
     def set_password_mode(self):
         self._edit.setEchoMode(QLineEdit.EchoMode.Password)
 
+    def set_placeholder(self, text: str):
+        self._edit.setPlaceholderText(text)
+
     @property
     def value(self):
         return self._edit.text()

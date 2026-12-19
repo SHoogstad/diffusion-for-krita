@@ -438,7 +438,11 @@ class Settings(QObject):
 
     prompt_enhancer_model: str
     _prompt_enhancer_model = Setting(
-        _("LLM Model"), "", _("Model name sent to the server. Can be empty for llama.cpp.")
+        _("LLM Model"),
+        "",
+        _(
+            "Model name sent to the server. Empty: automatic, the model the server has loaded, or else the first one it lists."
+        ),
     )
 
     prompt_enhancer_api_key: str
