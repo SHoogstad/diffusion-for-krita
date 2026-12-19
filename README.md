@@ -286,7 +286,9 @@ are not repeated. Ctrl+Z restores your original prompt. Pick the language model 
   Qwen3.5 (MOSS) and other LLM text encoders that ComfyUI can run for text; not with CLIP or T5
   (SD, Flux 1, Chroma). The first run loads the encoder, which takes a while.
 * **OpenAI-compatible server**: any `/v1/chat/completions` API, such as llama.cpp's `llama-server`, Ollama
-  (`http://localhost:11434/v1`), LM Studio or OpenAI. Set the URL, the model name and an API key if needed.
+  (`http://localhost:11434/v1`), LM Studio or OpenAI. Set the URL and an API key if needed. Leave the model
+  name empty to use the model the server has loaded (or the first one it lists), or pick one in the
+  Improve Prompt menu under *Server model*.
 
 "Improve Prompt Instructions" adds your own rules, e.g. "keep it under 40 words" or "always anime style".
 To replace a model's template completely, put a text file in the `prompt_templates` folder of the plugin's data
