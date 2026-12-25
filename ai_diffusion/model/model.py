@@ -404,7 +404,7 @@ class DocumentModel(QObject, ObservableProperties):
         job_params.ref_layers = ref_layers
         job_params.is_layered = arch is Arch.qwen_l
         job_params.metadata.update(prompt_meta)
-        job_params.metadata["loras"] = [{"name": l.name, "weight": l.strength} for l in loras]
+        job_params.metadata["loras"] = [l.to_metadata() for l in loras]
         job_params.metadata["strength"] = strength
         return input, job_params, original_conditioning
 
@@ -651,9 +651,7 @@ class DocumentModel(QObject, ObservableProperties):
 
                 job_params.set_style(self.style, custom_input.models.checkpoint)
                 metadata.update(prepared.metadata)
-                metadata["loras"] = [
-                    {"name": l.name, "weight": l.strength} for l in custom_input.models.loras
-                ]
+                metadata["loras"] = [l.to_metadata() for l in custom_input.models.loras]
 
             input = WorkflowInput(
                 WorkflowKind.custom,

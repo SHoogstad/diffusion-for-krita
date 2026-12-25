@@ -40,6 +40,15 @@ class ConditioningOutput(NamedTuple):
     negative: Output
 
 
+class Guidance(NamedTuple):
+    """What the model is guided by when sampling."""
+
+    model: Output
+    positive: Output
+    negative: Output
+    cfg: float | None  # None: only uses the positive conditioning
+
+
 class ComfyNode(NamedTuple):
     id: int
     type: str
@@ -60,6 +69,10 @@ class ComfyNode(NamedTuple):
         return Output(int(self.id), index)
 
 
+def _is_lora_clip(node: ComfyNode, output: Output):
+    return node.type == "LoraLoader" and output.output == 1
+
+
 class ComfyWorkflow:
     """Builder for workflows which can be sent to the ComfyUI prompt API."""
 
@@ -71,6 +84,8 @@ class ComfyWorkflow:
         self.sample_count = 0
         self.node_defs = node_defs or ComfyObjectInfo({})
         self._cache: dict[str, Output | Output2 | Output3 | Output4] = {}
+        self._lora_stops: dict[int, int] = {}  # LoRA node -> step after which it is removed
+        self._lora_free: dict[frozenset[int], dict[int, Output]] = {}  # see _without_loras
         self._run_mode: ComfyRunMode = run_mode
 
     @staticmethod
@@ -367,24 +382,144 @@ class ComfyWorkflow:
         elif guider == "auto":
             use_cfg = not is_one(cfg)
 
-        if use_cfg:
-            guider = self.cfg_guider(model, ConditioningOutput(positive, cond.negative), cfg)
-        else:
-            guider = self.basic_guider(model, positive)
+        guidance = Guidance(model, positive, cond.negative, cfg if use_cfg else None)
 
         sigmas = self.scheduler_sigmas(model, scheduler, steps, arch, extent)
         if start_at_step > 0:
             _, sigmas = self.split_sigmas(sigmas, start_at_step)
 
-        return self.add(
-            "SamplerCustomAdvanced",
-            output_count=2,
-            noise=self.random_noise(seed),
-            guider=guider,
-            sampler=self.sampler_select(sampler),
-            sigmas=sigmas,
-            latent_image=latent_image,
-        )[1]
+        sampler = self.sampler_select(sampler)
+        return self.sample(guidance, sampler, sigmas, latent_image, seed, start_at_step, steps)[1]
+
+    def sample(
+        self,
+        guidance: Guidance,
+        sampler: Output,
+        sigmas: Output,
+        latent: Output,
+        seed: int,
+        start: int,
+        steps: int,
+    ) -> Output2:
+        """Samples `sigmas`, which are the steps from `start` up to `steps` of the schedule. LoRAs
+        with a stop step are taken out of the model on the way: sampling is split at that step and
+        continues with a model (and region prompts) which doesn't have the LoRA."""
+        nodes = self._dependencies(*guidance[:3]) if self._lora_stops else set()
+        stops = {id: stop for id, stop in self._lora_stops.items() if id in nodes}
+        splits = sorted({stop for stop in stops.values() if start < stop < steps})
+        mask = self._noise_mask(latent) if splits else None
+        is_differential = any(self.node(id).type == "DifferentialDiffusion" for id in nodes)
+
+        def stage_mask(latent: Output, begin: int, end: int):
+            # Differential diffusion frees areas with a low mask value later than others. It goes
+            # through the entire mask range in every stage, so each gets only its part of the range.
+            if mask is None or not is_differential:
+                return latent
+            high, low = ((steps - step) / (steps - start) for step in (begin, end))
+            return self.set_latent_noise_mask(latent, self.remap_mask(mask, low, high))
+
+        begin = start
+        result: Output2 | None = None
+        for end in [*splits, steps]:
+            stage_sigmas, stage_latent = sigmas, latent
+            if end < steps:
+                stage_sigmas, sigmas = self.split_sigmas(sigmas, end - begin)
+            if splits:
+                stage_latent = stage_mask(latent, begin, end)
+
+            stopped = frozenset(id for id, stop in stops.items() if stop <= begin)
+            stage = self._without_loras(guidance, stopped) if stopped else guidance
+            if result is None or mask is not None:
+                result = self.add(
+                    "SamplerCustomAdvanced",
+                    output_count=2,
+                    noise=self.random_noise(seed),
+                    guider=self._guider(stage),
+                    sampler=sampler,
+                    sigmas=stage_sigmas,
+                    latent_image=stage_latent,
+                )
+            else:  # continues with the noise which is left in the latent
+                result = self.add(
+                    "SamplerCustom",
+                    output_count=2,
+                    model=stage.model,
+                    add_noise=False,
+                    noise_seed=seed + begin,  # used by samplers which add noise in each step
+                    cfg=1.0 if stage.cfg is None else stage.cfg,
+                    positive=stage.positive,
+                    negative=stage.positive if stage.cfg is None else stage.negative,
+                    sampler=sampler,
+                    sigmas=stage_sigmas,
+                    latent_image=stage_latent,
+                )
+            # With a mask the latent is also the image to keep around it, which must not have noise.
+            # So the next stage starts from the denoised image, with the same noise added again.
+            latent = result[0] if mask is None else result[1]
+            begin = end
+
+        assert result is not None
+        return result
+
+    def _guider(self, guidance: Guidance):
+        if guidance.cfg is None:
+            return self.basic_guider(guidance.model, guidance.positive)
+        cond = ConditioningOutput(guidance.positive, guidance.negative)
+        return self.cfg_guider(guidance.model, cond, guidance.cfg)
+
+    def _dependencies(self, *outputs: Output):
+        """All nodes which the outputs are computed from."""
+        result: set[int] = set()
+        queue = list(outputs)
+        while queue:
+            output = queue.pop()
+            node = self.node(output.node)
+            if _is_lora_clip(node, output):
+                queue.append(node.inputs["clip"])  # type: ignore
+            elif node.id not in result:
+                result.add(node.id)
+                queue.extend(i for i in node.inputs.values() if isinstance(i, Output))
+        return result
+
+    def _without_loras(self, guidance: Guidance, loras: frozenset[int]):
+        """Copy of the nodes between the LoRA nodes and the model and conditioning, leaving out the
+        LoRAs. Prompts which were encoded with a LoRA for the whole image are not encoded again,
+        only region prompts, which are what applies the LoRAs of the region to the model."""
+        # node -> first output of its copy, shared by all passes and tiles to load the model once
+        copies = self._lora_free.setdefault(loras, {})
+
+        def convert(value):
+            if not isinstance(value, Output):
+                return value
+            node = self.node(value.node)
+            if _is_lora_clip(node, value):
+                return value
+            if node.id in loras:
+                return convert(
+                    node.input("prev_hooks" if node.type == "CreateHookLora" else "model")
+                )
+            if node.id not in copies:
+                inputs = {k: convert(v) for k, v in node.inputs.items()}
+                if inputs == node.inputs:
+                    copies[node.id] = node.output(0)
+                elif node.type == "SetClipHooks" and inputs["hooks"] is None:
+                    copies[node.id] = inputs["clip"]
+                else:
+                    copies[node.id] = self.copy(ComfyNode(node.id, node.type, inputs))
+            copy = copies[node.id]
+            return Output(copy.node, value.output) if value.output > 0 else copy
+
+        model, positive, negative = (convert(o) for o in guidance[:3])
+        return Guidance(model, positive, negative, guidance.cfg)
+
+    def _noise_mask(self, latent: Output) -> Output | None:
+        """The mask of the area to sample if the latent has one."""
+        inputs = self.node(latent.node).inputs
+        if isinstance(mask := inputs.get("mask"), Output):
+            return mask
+        if isinstance(samples := inputs.get("samples"), Output):
+            return self._noise_mask(samples)
+        return None
 
     def scheduler_sigmas(
         self,
@@ -479,10 +614,10 @@ class ComfyWorkflow:
         )
 
     def basic_guider(self, model: Output, positive: Output):
-        return self.add("BasicGuider", 1, model=model, conditioning=positive)
+        return self.add_cached("BasicGuider", 1, model=model, conditioning=positive)
 
     def cfg_guider(self, model: Output, cond: ConditioningOutput, cfg=7.0):
-        return self.add(
+        return self.add_cached(
             "CFGGuider",
             output_count=1,
             model=model,
@@ -581,8 +716,10 @@ class ComfyWorkflow:
             "LoraLoaderModelOnly", 1, model=model, lora_name=lora_name, strength_model=strength
         )
 
-    def load_lora(self, model: Output, clip: Output, lora_name, strength_model, strength_clip):
-        return self.add(
+    def load_lora(
+        self, model: Output, clip: Output, lora_name, strength_model, strength_clip, stop_step=0
+    ):
+        model, clip = self.add(
             "LoraLoader",
             2,
             model=model,
@@ -591,6 +728,9 @@ class ComfyWorkflow:
             strength_model=strength_model,
             strength_clip=strength_clip,
         )
+        if stop_step > 0:
+            self._lora_stops[model.node] = stop_step
+        return model, clip
 
     def load_insight_face(self):
         return self.add_cached(
@@ -941,17 +1081,6 @@ class ComfyWorkflow:
         return self.add("BatchImagesNode", 1, **args)
 
     # MiniMax H3 image models (native ComfyUI nodes)
-
-    def h3_sample(self, guider: Output, sampler: Output, sigmas: Output, latent: Output, seed: int):
-        noise = self.random_noise(seed)
-        args = {
-            "noise": noise,
-            "guider": guider,
-            "sampler": sampler,
-            "sigmas": sigmas,
-            "latent_image": latent,
-        }
-        return self.add("SamplerCustomAdvanced", 2, **args)[0]
 
     def background_region(self, conditioning: Output):
         return self.add("ETN_BackgroundRegion", 1, conditioning=conditioning)
@@ -1390,6 +1519,13 @@ class ComfyWorkflow:
     def threshold_mask(self, mask: Output, threshold: float):
         return self.add("ThresholdMask", 1, mask=mask, value=threshold)
 
+    def remap_mask(self, mask: Output, low: float, high: float):
+        """Stretch the mask values between low and high to 0..1, and clamp values outside."""
+        high = max(high - 0.001, 0.01)  # rounding errors must not leave areas at slightly below 1
+        return self.add(
+            "INPAINT_DenoiseToCompositingMask", 1, mask=mask, offset=low, threshold=high
+        )
+
     def fill_masked(self, image: Output, mask: Output, mode="neutral", falloff: int = 0):
         return self.add("INPAINT_MaskedFill", 1, image=image, mask=mask, fill=mode, falloff=falloff)
 
@@ -1548,11 +1684,11 @@ class ComfyWorkflow:
             verbose=False,
         )
 
-    def create_hook_lora(self, loras: list[tuple[str, float]]):
+    def create_hook_lora(self, loras: list[tuple[str, float, int]]):
         key = "CreateHookLora" + str(loras)
         hooks = self._cache.get(key, None)
         if hooks is None:
-            for lora, strength in loras:
+            for lora, strength, stop_step in loras:
                 hooks = self.add(
                     "CreateHookLora",
                     1,
@@ -1561,6 +1697,8 @@ class ComfyWorkflow:
                     strength_clip=strength,
                     prev_hooks=hooks,
                 )
+                if stop_step > 0:
+                    self._lora_stops[hooks.node] = stop_step
             assert hooks is not None
             self._cache[key] = hooks
 

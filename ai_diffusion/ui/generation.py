@@ -73,6 +73,13 @@ from .widget import (
 )
 
 
+def _lora_info(lora: dict):
+    strength = str(lora.get("weight", lora.get("strength", "?")))
+    if stop_step := lora.get("stop_step", 0):
+        strength += ", " + _("until step {step}", step=stop_step)
+    return f"{lora.get('name')} ({strength})"
+
+
 class HistoryWidget(QListWidget):
     _model: DocumentModel
     _connections: list[QMetaObject.Connection]
@@ -259,11 +266,7 @@ class HistoryWidget(QListWidget):
             if isinstance(value, list) and len(value) == 0:
                 continue
             if key == "loras" and isinstance(value, list) and isinstance(value[0], dict):
-                value = " | ".join(
-                    f"{v.get('name')} ({v.get('weight', v.get('strength', '?'))})"
-                    for v in value
-                    if v.get("enabled", True)
-                )
+                value = " | ".join(_lora_info(v) for v in value if v.get("enabled", True))
             if key == "control" and isinstance(value, list) and isinstance(value[0], dict):
                 control_text = []
                 for v in value:

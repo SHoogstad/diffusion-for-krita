@@ -49,10 +49,17 @@ class LoraInput:
     name: str
     strength: float
     storage_id: str = ""  # Base64-encoded SHA256 hash
+    stop_step: int = 0  # sampling continues without the LoRA after this step, 0 = never stops
 
     @staticmethod
     def from_dict(data: dict[str, Any]):
-        return LoraInput(data["name"], data["strength"])
+        return LoraInput(data["name"], data["strength"], stop_step=data.get("stop_step", 0))
+
+    def to_metadata(self):
+        result: dict[str, Any] = {"name": self.name, "weight": self.strength}
+        if self.stop_step > 0:
+            result["stop_step"] = self.stop_step
+        return result
 
 
 @dataclass

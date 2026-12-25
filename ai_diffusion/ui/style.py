@@ -103,6 +103,21 @@ class LoraItem(QWidget):
         self._strength.setSuffix("%")
         self._strength.valueChanged.connect(self._notify_changed)
 
+        self._stop_step = QSpinBox(self)
+        self._stop_step.setRange(0, 200)
+        self._stop_step.setPrefix(_("Until step") + ": ")
+        self._stop_step.setSpecialValueText(_("All steps"))
+        self._stop_step.setToolTip(
+            _(
+                "Remove the LoRA after this step and finish the image without it. For example to use its composition or poses, but not its style."
+            )
+            + " "
+            + _(
+                "Steps are counted from the start of the schedule. A strength below 100% skips the first steps."
+            )
+        )
+        self._stop_step.valueChanged.connect(self._notify_changed)
+
         self._remove = QToolButton(self)
         self._remove.setIcon(icon("discard"))
         self._remove.clicked.connect(self.remove)
@@ -112,6 +127,7 @@ class LoraItem(QWidget):
         item_layout.addLayout(expander_layout, 3)
         item_layout.addWidget(self._enabled)
         item_layout.addWidget(self._strength, 1)
+        item_layout.addWidget(self._stop_step, 1)
         item_layout.addWidget(self._warning_icon)
         item_layout.addWidget(self._remove)
 
@@ -252,11 +268,14 @@ class LoraItem(QWidget):
     def value(self):
         if self._current is None:
             return {"name": "", "strength": 1.0, "enabled": True}
-        return {
+        result: dict[str, str | float | bool] = {
             "name": self._current.id,
             "strength": self.strength,
             "enabled": self._enabled.isChecked(),
         }
+        if self._stop_step.value() > 0:
+            result["stop_step"] = self._stop_step.value()
+        return result
 
     @value.setter
     def value(self, v: dict):
@@ -270,6 +289,7 @@ class LoraItem(QWidget):
             else:
                 self._select.setEditText(self._current.name)
         self.strength = v["strength"]
+        self._stop_step.setValue(v.get("stop_step", 0))
         self._enabled.setChecked(v.get("enabled", True))
         self._update()
 
@@ -295,6 +315,7 @@ class LoraItem(QWidget):
     def reset(self):
         self._current = None
         self.strength = 1.0
+        self._stop_step.setValue(0)
         self._enabled.setChecked(True)
         self._select.setCurrentIndex(0)
         if self._loras.rowCount() > 0:

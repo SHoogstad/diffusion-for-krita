@@ -1,3 +1,5 @@
+import pytest
+
 from ai_diffusion.backend.api import ConditioningInput, ControlInput, LoraInput
 from ai_diffusion.backend.resources import ControlMode
 from ai_diffusion.files import File, FileCollection
@@ -162,6 +164,19 @@ def test_extract_loras():
         extract_loras("a ship <lora:lora-one:test-invalid-str>", loras)
     except Exception as e:
         assert str(e).startswith("Invalid LoRA strength")
+
+
+def test_extract_loras_stop():
+    loras = FileCollection()
+    id = loras.add(File.remote("zap.safetensors")).id
+
+    prompt = "a <lora:zap:0.5:stop=5>ship"
+    assert extract_loras(prompt, loras) == ("a ship", [LoraInput(id, 0.5, stop_step=5)])
+    assert extract_loras("<lora:zap:stop=2>", loras) == ("", [LoraInput(id, 1.0, stop_step=2)])
+    assert extract_loras("<LORA:zap:1:STOP=12>", loras) == ("", [LoraInput(id, 1.0, stop_step=12)])
+    for bad in ("0", "-1", "2.5", "x", ""):
+        with pytest.raises(ValueError, match="Invalid LoRA stop step"):
+            extract_loras(f"a ship <lora:zap:0.5:stop={bad}>", loras)
 
 
 def test_extract_loras_meta():
@@ -392,6 +407,11 @@ class TestEditAttention:
 
     def test_no_weight(self):
         assert edit_attention("(foo)", positive=True) == "((foo):1.1)"
+
+    def test_lora_stop(self):
+        assert edit_attention("<lora:a:0.8:stop=5>", positive=True) == "<lora:a:0.9:stop=5>"
+        assert edit_attention("<lora:a:0.8:stop=5>", positive=False) == "<lora:a:0.7:stop=5>"
+        assert edit_attention("<lora:a:stop=5>", positive=False) == "<lora:a:0.9:stop=5>"
 
     def test_angle_bracket(self):
         assert edit_attention("<bar:1.0>", positive=True) == "<bar:1.1>"

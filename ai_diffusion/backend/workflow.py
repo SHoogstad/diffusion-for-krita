@@ -5,7 +5,7 @@ import math
 import random
 import re
 from copy import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, NamedTuple
 
 from ..files import FileFormat, FileLibrary
@@ -43,10 +43,12 @@ from .api import (
 )
 from .client import ClientModels, ModelDict, resolve_arch
 from .comfy_workflow import (
+    PH3_SIGMAS,
     ComfyNode,
     ComfyRunMode,
     ComfyWorkflow,
     ConditioningOutput,
+    Guidance,
     Input,
     Output,
 )
@@ -187,7 +189,9 @@ def load_checkpoint_with_lora(w: ComfyWorkflow, checkpoint: CheckpointInput, mod
         model = w.easy_cache(model, arch)
 
     for lora in checkpoint.loras:
-        model, clip = w.load_lora(model, clip, lora.name, lora.strength, lora.strength)
+        model, clip = w.load_lora(
+            model, clip, lora.name, lora.strength, lora.strength, lora.stop_step
+        )
 
     if arch is Arch.sd3:
         model = w.model_sampling_sd3(model)
@@ -444,7 +448,7 @@ class Region:
         if self.clip is None:
             self.clip = clip
             if len(self.loras) > 0:
-                hooks = w.create_hook_lora([(lora.name, lora.strength) for lora in self.loras])
+                hooks = w.create_hook_lora([(l.name, l.strength, l.stop_step) for l in self.loras])
                 self.clip = Clip(w.set_clip_hooks(clip.model, hooks), clip.arch)
         return self.clip
 
@@ -1461,16 +1465,17 @@ def _h3_sample_batch(
     misc: MiscParams,
     models: ModelDict,
 ):
-    if negative is not None:
-        guider = w.cfg_guider(model, ConditioningOutput(positive, negative), sampling.cfg_scale)
-    else:
-        guider = w.basic_guider(model, positive)
+    cfg = None if negative is None else sampling.cfg_scale
+    guidance = Guidance(model, positive, negative or positive, cfg)
     sampler = w.sampler_select(sampling.sampler)
     steps = sampling.actual_steps
+    if sampling.scheduler == "p_h3":
+        steps = PH3_SIGMAS.count(",")  # fixed grid
     sigmas = w.scheduler_sigmas(model, sampling.scheduler, steps, models.arch, extent)
     results: list[Output] = []
     for i in range(misc.batch_count):
-        out_latent = w.h3_sample(guider, sampler, sigmas, latent, sampling.seed + i)
+        seed = sampling.seed + i
+        out_latent, _denoised = w.sample(guidance, sampler, sigmas, latent, seed, 0, steps)
         results.append(w.vae_decode(vae, out_latent))
     w.sample_count += steps * misc.batch_count
 
@@ -2152,6 +2157,10 @@ def prepare(
     i.sampling.seed = seed
     i.models = style.get_models(models.checkpoints)
     i.models.loras = unique(i.models.loras + (loras or []), key=lambda l: l.name)
+    _, style_steps = style.get_steps(is_live)
+    i.models.loras = _scale_lora_stops(i.models.loras, i.sampling, style_steps)
+    for region in cond.regions:
+        region.loras = _scale_lora_stops(region.loras, i.sampling, style_steps)
     i.models.dynamic_caching = perf.dynamic_caching
     i.models.tiled_vae = perf.tiled_vae
     arch = i.models.version = resolve_arch(style, models)
@@ -2422,6 +2431,18 @@ def _collect_lora_triggers(loras: list[LoraInput], files: FileLibrary):
 
     result = " ".join(trigger_words(lora) for lora in loras)
     return " " + result if result else ""
+
+
+def _scale_lora_stops(loras: list[LoraInput], sampling: SamplingInput, style_steps: int):
+    """A low strength can increase the number of steps (minimum steps), in which case LoRAs stop at
+    a later step to be removed at the same point."""
+    if sampling.total_steps == style_steps:
+        return loras
+    scale = sampling.total_steps / style_steps
+    return [
+        replace(l, stop_step=max(1, round(l.stop_step * scale))) if l.stop_step > 0 else l
+        for l in loras
+    ]
 
 
 def _check_server_has_loras(

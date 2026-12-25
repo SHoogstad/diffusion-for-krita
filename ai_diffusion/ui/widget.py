@@ -529,6 +529,11 @@ class PromptHighlighter(QSyntaxHighlighter):
                 if m.group(2):
                     self.setFormat(m.start(2), m.end(2) - m.start(2), self._weight_fmt)
                     self.setFormat(m.end(2), 1, self._grey_fmt)
+                if m.group(3) is not None:
+                    keyword = m.start(3) - len("stop=")
+                    self.setFormat(keyword, 4, self._keyword_fmt)
+                    self.setFormat(m.start(3), m.end(3) - m.start(3), self._weight_fmt)
+                    self.setFormat(m.end(3), 1, self._grey_fmt)
 
         for m in pattern_layer.finditer(text):
             if m.start() < comment_start:
