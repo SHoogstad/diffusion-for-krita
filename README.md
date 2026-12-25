@@ -22,7 +22,7 @@ regions, control layers and upscaling, with [ComfyUI](https://github.com/comfyan
 * **Describe Image**: a language model looks at the canvas and writes a prompt or Danbooru tags ([tools](#tools)).
 * **Remove Background**: cut out the subject of a layer with a transparency mask (BiRefNet).
 * **Prompt history**: recent and favorite prompts, one click away.
-* **Character sheet**: characters and styles you use again, put in with `@Name`.
+* **Character sheet**: characters and styles you use again in all your documents, put in with `@Name`.
 * **Comic pages**: panels as regions, panel borders, speech bubbles and captions.
 * **Krita 5 and Krita 6**: one download for both.
 * **No GPU? Use Runpod**: rent a GPU with your own [Runpod](#runpod) account, started and stopped from Krita.
@@ -237,6 +237,13 @@ The style list shows each style's base model as an icon, and any LoRA you add mu
 | MOSS-Image, Fibo 2, Fibo 2 Edit | See [MOSS-Image and Fibo 2](#moss-image-and-fibo-2) |
 | MiniMax-H3-Image, P-H3-Image | See [MiniMax-H3-Image](#minimax-h3-image) |
 | Ideogram 4.6 | See [Ideogram 4.6](#ideogram-46) |
+
+**<a name="lora-stop"></a>LoRA for the first steps only.** Set *Until step* next to a LoRA in the style, or write
+`<lora:name:0.8:stop=5>` in a prompt, and the LoRA is removed after that sampling step; the image is finished
+without it. The first steps decide the composition and poses, the later ones the style and details, so a low
+number keeps mostly the composition of the LoRA. Steps are counted from the start of the schedule: at 50%
+strength with 8 steps, steps 1 to 4 are skipped, and a LoRA which stops at step 4 or earlier isn't used.
+Custom graphs run their own samplers and use the LoRA for all steps.
 
 When you install the managed server you choose "workloads": the minimal set of models a base model needs.
 
@@ -454,7 +461,10 @@ The wrench button next to *Add Region* opens the tools menu.
 * **Character sheet**: entries with a name, a description, LoRAs (`<lora:name:0.8>`) and a reference layer.
   Write `@Name` in any prompt (main, region or inpaint) and it is replaced by the name and description,
   with the LoRAs and the reference layer as a reference picture. Entries marked *Add to every prompt* (eg. a
-  style or setting) go into every prompt. The sheet is saved in the `.kra` file.
+  style or setting) go into every prompt of the document. The characters are shared by all documents and kept
+  in `characters.json` in the settings folder. The reference layer and the switches belong to the document,
+  which also keeps a copy of the characters it uses, so you can open it on another computer. Characters from
+  older documents are added to the sheet when you open them.
 * **Comic panels**: pick a page layout (or panels per row, eg. `2, 1, 2`), margins, gaps and border width,
   and one prompt per panel. Every panel becomes a region, and a locked vector layer on top draws the panel
   borders and white gaps. **Generate** draws the whole page at once (with MOSS-Image the panels are its
