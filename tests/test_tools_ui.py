@@ -25,12 +25,15 @@ root.init()
 from krita import Krita
 from ai_diffusion.document import KritaDocument
 from ai_diffusion.model import comic, prompt_history as ph
+from ai_diffusion.model.characters import CharacterLibrary
 from ai_diffusion.model.connection import Connection, ConnectionState
 from ai_diffusion.model.custom_workflow import WorkflowCollection
 from ai_diffusion.model.model import DocumentModel
 from ai_diffusion.ui.diffusion import DiffusionPanel, WelcomeWidget
 from ai_diffusion.ui.tools import CharacterSheetDialog, ComicPanelsDialog
 from tests.mock.client import MockClient
+
+CharacterLibrary._instance = CharacterLibrary()  # in memory
 
 def pump():
     for _ in range(30):

@@ -12,6 +12,7 @@ from krita import Krita
 from ai_diffusion.backend.api import FillMode, InpaintMode
 from ai_diffusion.document import KritaDocument
 from ai_diffusion.image import Bounds, Extent, Image, ImageCollection
+from ai_diffusion.model.characters import CharacterLibrary
 from ai_diffusion.model.connection import Connection
 from ai_diffusion.model.custom_workflow import WorkflowCollection
 from ai_diffusion.model.jobs import Job, JobKind, JobParams, JobState
@@ -170,6 +171,35 @@ async def test_sync(workflows_dir: Path):
     assert model2.upscale.upscaler == model1.upscale.upscaler
     assert model2.upscale.strength == pytest.approx(model1.upscale.strength)
     assert model2.upscale.use_diffusion == model1.upscale.use_diffusion
+
+
+# ---------------------------------------------------------------------------
+# test_characters
+# ---------------------------------------------------------------------------
+
+
+@qtapp
+async def test_characters(workflows_dir: Path):
+    """Characters are shared by documents, the settings of a document are stored in it."""
+
+    krita_doc = Krita.instance().openDocument("test")
+    model1 = _make_model(krita_doc, workflows_dir)
+    sync1 = ModelSync(model1)
+    model1.characters.add("Gina", "red ponytail").reference = "Gina ref"
+    model1.characters.add("Stella", "tall")
+    model1.regions.positive = "@Gina in a gym"
+    sync1._save()
+
+    other = _make_model(Krita.instance().openDocument("other"), workflows_dir)
+    _sync_other = ModelSync(other)
+    assert [(c.name, c.reference) for c in other.characters] == [("Gina", ""), ("Stella", "")]
+
+    # Open the document on another computer
+    CharacterLibrary._instance = CharacterLibrary()
+    model2 = _make_model(krita_doc, workflows_dir)
+    _sync2 = ModelSync(model2)
+    assert [(c.name, c.reference) for c in model2.characters] == [("Gina", "Gina ref")]
+    assert model2.characters[0].description == "red ponytail"
 
 
 # ---------------------------------------------------------------------------

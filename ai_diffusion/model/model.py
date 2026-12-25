@@ -61,7 +61,7 @@ from ..style import Arch, Style, Styles
 from ..text import create_img_metadata, extract_layers, pattern_layer
 from ..util import PluginError, clamp, ensure, is_one, trim_text, unique
 from ..util import client_logger as log
-from .characters import CharacterSheet
+from .characters import CharacterLibrary, CharacterSheet
 from .connection import Connection, ConnectionState
 from .control import ControlLayer
 from .custom_workflow import (
@@ -197,7 +197,7 @@ class DocumentModel(QObject, ObservableProperties):
         self.live = LiveWorkspace(self)
         self.animation = AnimationWorkspace(self)
         self.custom = CustomWorkspace(workflows, self._generate_custom, self.jobs)
-        self.characters = CharacterSheet()
+        self.characters = CharacterSheet(CharacterLibrary.instance())
         self._style_connection: QMetaObject.Connection | None = None
 
         self.jobs.selection_changed.connect(self.update_preview)
@@ -404,7 +404,7 @@ class DocumentModel(QObject, ObservableProperties):
         job_params.ref_layers = ref_layers
         job_params.is_layered = arch is Arch.qwen_l
         job_params.metadata.update(prompt_meta)
-        job_params.metadata["loras"] = [{"name": l.name, "weight": l.strength} for l in loras]
+        job_params.metadata["loras"] = [l.to_metadata() for l in loras]
         job_params.metadata["strength"] = strength
         return input, job_params, original_conditioning
 
@@ -651,9 +651,7 @@ class DocumentModel(QObject, ObservableProperties):
 
                 job_params.set_style(self.style, custom_input.models.checkpoint)
                 metadata.update(prepared.metadata)
-                metadata["loras"] = [
-                    {"name": l.name, "weight": l.strength} for l in custom_input.models.loras
-                ]
+                metadata["loras"] = [l.to_metadata() for l in custom_input.models.loras]
 
             input = WorkflowInput(
                 WorkflowKind.custom,

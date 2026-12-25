@@ -46,7 +46,10 @@ class LoraId(NamedTuple):
 
 
 pattern_comment = re.compile(r"(?<!\\)#(?![0-9a-fA-F]{6}).*")
-pattern_lora = re.compile(r"<lora:([^:<>]+)(?::(-?[^:<>]*))?>", re.IGNORECASE)
+# <lora:name>, <lora:name:strength>, <lora:name:strength:stop=step> or <lora:name:stop=step>
+pattern_lora = re.compile(
+    r"<lora:([^:<>]+)(?::(?!stop=)(-?[^:<>]*))?(?::stop=([^:<>]*))?>", re.IGNORECASE
+)
 pattern_layer = re.compile(r"<layer:([^>]+)>", re.IGNORECASE)
 pattern_weight_expr = re.compile(r"\([^:()]+:(-?[\d.]+)\)")
 pattern_wildcard = re.compile(r"(\{[^{}]+\|[^{}]+\})")
@@ -101,7 +104,15 @@ def extract_loras(prompt: str, lora_files: FileCollection):
                 log.warning(error)
                 raise ValueError(error)
 
-        loras.append(LoraInput(lora_file.id, lora_strength))
+        stop_step = 0
+        if match[3] is not None:
+            if not match[3].strip().isdecimal() or int(match[3]) < 1:
+                error = _("Invalid LoRA stop step for") + f" {input}: {match[3]}"
+                log.warning(error)
+                raise ValueError(error)
+            stop_step = int(match[3])
+
+        loras.append(LoraInput(lora_file.id, lora_strength, stop_step=stop_step))
         return ""
 
     prompt = pattern_lora.sub(replace, prompt)
@@ -278,6 +289,10 @@ def edit_attention(text: str, positive: bool) -> str:
     if text == "":
         return text
 
+    if (m := pattern_lora.fullmatch(text)) and m[3] is not None:  # keep the stop step
+        stop = text[m.start(3) - len(":stop=") : -1]
+        return edit_attention(text.replace(stop, ""), positive)[:-1] + stop + ">"
+
     segments = parse_expr(text)
     if len(segments) == 1 and segments[0].type == "expr":
         attention_string = text[1 : text.rfind(":")]
@@ -343,15 +358,18 @@ def create_img_metadata(params: JobParams):
     # Embed LoRAs in the prompt
     lora_tags = ""
     for lora in loras:
+        stop = ""
         if isinstance(lora, dict):
             name = lora.get("name")
             weight = lora.get("weight", 0.0)
+            if stop_step := lora.get("stop_step", 0):
+                stop = f":stop={stop_step}"
         elif isinstance(lora, (list, tuple)) and len(lora) >= 2:
             name, weight = lora[0], lora[1]
         else:
             continue
         if weight != 0:
-            lora_tags += f" <lora:{name}:{weight}>"
+            lora_tags += f" <lora:{name}:{weight}{stop}>"
 
     full_prompt = f"{prompt.strip()}{lora_tags}"
 

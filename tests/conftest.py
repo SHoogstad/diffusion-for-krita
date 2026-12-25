@@ -13,6 +13,7 @@ sys.path.append(str(Path(__file__).parent.parent))
 from ai_diffusion import eventloop, util
 from ai_diffusion.backend import network
 from ai_diffusion.document import KritaDocument
+from ai_diffusion.model.characters import CharacterLibrary
 
 from .config import result_dir
 
@@ -91,6 +92,7 @@ def reset_krita_state():
 
     Krita._instance = None  # type: ignore[assignment]
     KritaDocument._instances.clear()
+    CharacterLibrary._instance = CharacterLibrary()  # in memory
 
 
 @pytest.fixture(scope="session", autouse=True)
