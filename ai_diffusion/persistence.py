@@ -158,7 +158,9 @@ class ModelSync:
         for region in model.regions:
             state["regions"].append(_serialize(region))
             state["regions"][-1]["control"] = [_serialize(c) for c in region.control]
-        state["characters"] = [_serialize(c) for c in model.characters]
+        root_regions = (model.regions, model.edit_regions)
+        prompts = [r.positive for root in root_regions for r in (root, *root)]
+        state["characters"] = model.characters.serialize(prompts)
         state_str = json.dumps(state, indent=2, default=encode_json)
         state_bytes = QByteArray(state_str.encode("utf-8"))
         model.document.annotate("ui.json", state_bytes)
@@ -181,8 +183,7 @@ class ModelSync:
             _deserialize(region, region_state)
             for control_state in region_state.get("control", []):
                 _deserialize(region.control.emplace(), control_state)
-        for character_state in state.get("characters", []):
-            _deserialize(model.characters.emplace(), character_state)
+        model.characters.deserialize(state.get("characters", []))
 
         for result in state.get("history", []):
             item = _HistoryResult.from_dict(result)

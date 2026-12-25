@@ -61,7 +61,7 @@ from ..style import Arch, Style, Styles
 from ..text import create_img_metadata, extract_layers, pattern_layer
 from ..util import PluginError, clamp, ensure, is_one, trim_text, unique
 from ..util import client_logger as log
-from .characters import CharacterSheet
+from .characters import CharacterLibrary, CharacterSheet
 from .connection import Connection, ConnectionState
 from .control import ControlLayer
 from .custom_workflow import (
@@ -197,7 +197,7 @@ class DocumentModel(QObject, ObservableProperties):
         self.live = LiveWorkspace(self)
         self.animation = AnimationWorkspace(self)
         self.custom = CustomWorkspace(workflows, self._generate_custom, self.jobs)
-        self.characters = CharacterSheet()
+        self.characters = CharacterSheet(CharacterLibrary.instance())
         self._style_connection: QMetaObject.Connection | None = None
 
         self.jobs.selection_changed.connect(self.update_preview)

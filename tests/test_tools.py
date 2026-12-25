@@ -19,7 +19,7 @@ from ai_diffusion.document import KritaDocument
 from ai_diffusion.image import Bounds, Extent, Image, ImageCollection
 from ai_diffusion.layer import LayerType
 from ai_diffusion.model import comic, prompt_enhance
-from ai_diffusion.model.characters import CharacterSheet
+from ai_diffusion.model.characters import CharacterLibrary, CharacterSheet
 from ai_diffusion.model.connection import Connection
 from ai_diffusion.model.custom_workflow import WorkflowCollection
 from ai_diffusion.model.jobs import JobKind, JobState
@@ -131,11 +131,93 @@ def test_character_sheet_signals():
     changes = []
     sheet.modified.connect(lambda obj, name: changes.append(name))
     c = sheet.add()
-    assert c.name == "Character 1" and sheet.unique_name() == "Character 2"
+    assert c.name == "Character 1" and sheet._library.unique_name() == "Character 2"
     c.description = "x"
     sheet.remove(c)
     assert changes == ["characters", "description", "characters"]
     assert len(sheet) == 0
+
+
+def test_character_library(tmp_path: Path):
+    path = tmp_path / "data" / "characters.json"
+    doc1, doc2 = (CharacterSheet(library) for library in [CharacterLibrary(path)] * 2)
+    gina = doc1.add("Gina", "red ponytail")
+    changes = []
+    doc2.modified.connect(lambda obj, name: changes.append(name))
+    gina.loras = "<lora:gina:0.8>"
+    assert changes == ["loras"]
+    other = doc2.find("gina")
+    assert other and other is not gina and other.loras == "<lora:gina:0.8>"
+
+    # how the character is used is up to each document
+    gina.always, gina.reference, gina.enabled = True, "Gina ref", False
+    assert (other.always, other.reference, other.enabled) == (False, "", True)
+
+    # a new session
+    doc3 = CharacterSheet(CharacterLibrary(path))
+    loaded = [(c.name, c.description, c.loras, c.always) for c in doc3]
+    assert loaded == [("Gina", "red ponytail", "<lora:gina:0.8>", False)]
+
+    doc2.remove(other)
+    assert len(doc1) == 0 and len(doc2) == 0
+    assert len(CharacterLibrary(path)) == 0
+
+
+def test_character_library_bad_file(tmp_path: Path):
+    path = tmp_path / "characters.json"
+    path.write_text("not json")
+    library = CharacterLibrary(path)
+    assert len(library) == 0
+    library.add("Gina")
+    assert [c.name for c in CharacterLibrary(path)] == ["Gina"]
+    assert (tmp_path / "characters.json.broken").read_text() == "not json"
+
+
+def test_character_document_state():
+    sheet = CharacterSheet()
+    sheet.add("Gina", "red ponytail", "<lora:gina>").reference = "Gina ref"
+    sheet.add("Stella", "tall").enabled = False
+    sheet.add("Unused", "not in the document")
+    sheet.add("Manga", "black and white").always = True
+    state = sheet.serialize(["@gina in a gym"])
+    assert [e["name"] for e in state] == ["Gina", "Stella", "Manga"]
+    assert "description" not in state[1], "only characters the document uses are copied"
+
+    # other computer: gets the characters which the document uses
+    other = CharacterSheet()
+    other.deserialize(state)
+    assert [c.name for c in other] == ["Gina", "Manga"]
+    gina, manga = other
+    assert (gina.description, gina.loras) == ("red ponytail", "<lora:gina>")
+    assert gina.reference == "Gina ref" and manga.always
+
+    # same computer: the document gets changes which were made in the meantime
+    library = CharacterLibrary()
+    library.add("Gina", "blue ponytail")
+    library.add("Stella", "tall")
+    again = CharacterSheet(library)
+    again.deserialize(state)
+    assert [c.name for c in again] == ["Gina", "Stella", "Manga"]
+    assert again[0].description == "blue ponytail" and again[0].reference == "Gina ref"
+    assert not again[1].enabled
+
+
+def test_character_old_documents():
+    # Documents used to have their own characters
+    def entry(name: str, description: str, **settings):
+        base = {"name": name, "description": description, "loras": "", "reference": ""}
+        return {**base, "always": False, "enabled": True, **settings}
+
+    library = CharacterLibrary()
+    CharacterSheet(library).deserialize([entry("Gina", "red ponytail"), entry("", "")])
+    assert [c.name for c in library] == ["Gina"]
+
+    old = [entry("Gina", "red ponytail", always=True), entry("gina", "blonde", reference="ref")]
+    for _ in range(2):  # opened twice without saving it
+        doc = CharacterSheet(library)
+        doc.deserialize(old)
+        found = [(c.name, c.description, c.always, c.reference) for c in doc]
+        assert found == [("Gina", "red ponytail", True, ""), ("gina 2", "blonde", False, "ref")]
 
 
 # Comic

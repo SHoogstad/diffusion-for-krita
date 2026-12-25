@@ -209,15 +209,17 @@ class CharacterSheetDialog(QDialog):
         self._sheet: CharacterSheet = model.characters
         self._current: Character | None = None
         self.setWindowTitle(_("Character Sheet"))
-        self.setMinimumSize(640, 420)
+        self.setMinimumSize(720, 500)
         if theme.docker_stylesheet:
             self.setStyleSheet(theme.docker_stylesheet)
 
         help = QLabel(
             _(
                 "Write @Name in a prompt (main prompt, region or inpaint) to put a character in:"
-                " its description, its LoRAs and its reference picture. Saved with the document."
-            ),
+                " its description, its LoRAs and its reference picture."
+            )
+            + " "
+            + _("Characters are shared by all your documents."),
             self,
         )
         help.setWordWrap(True)
@@ -228,6 +230,7 @@ class CharacterSheetDialog(QDialog):
         add_button = QPushButton(theme.icon("add"), _("Add"), self)
         add_button.clicked.connect(self._add)
         remove_button = QPushButton(theme.icon("remove"), _("Remove"), self)
+        remove_button.setToolTip(_("Remove the character from all documents"))
         remove_button.clicked.connect(self._remove)
         list_buttons = QHBoxLayout()
         list_buttons.addWidget(add_button)
@@ -246,6 +249,9 @@ class CharacterSheetDialog(QDialog):
         self._description.textChanged.connect(self._description_changed)
         self._loras = QLineEdit(self)
         self._loras.setPlaceholderText("<lora:name:0.8>")
+        self._loras.setToolTip(
+            _("Use <lora:name:0.8:stop=5> to remove the LoRA after sampling step 5.")
+        )
         self._loras.textEdited.connect(partial(self._set, "loras"))
         self._reference = QComboBox(self)
         self._reference.setEditable(False)
@@ -256,6 +262,8 @@ class CharacterSheetDialog(QDialog):
         reference_layout = QHBoxLayout()
         reference_layout.addWidget(self._reference, 1)
         reference_layout.addWidget(use_active)
+        document_label = QLabel(_("In this document:"), self)
+        document_label.setStyleSheet(f"color: {theme.grey};")
         self._always = QCheckBox(_("Add to every prompt (eg. a style or setting)"), self)
         self._always.toggled.connect(partial(self._set, "always"))
         self._enabled = QCheckBox(_("Enabled"), self)
@@ -267,6 +275,7 @@ class CharacterSheetDialog(QDialog):
         form.addRow(_("Name"), self._name)
         form.addRow(_("Description"), self._description)
         form.addRow(_("LoRAs"), self._loras)
+        form.addRow("", document_label)
         form.addRow(_("Reference layer"), reference_layout)
         form.addRow("", self._always)
         form.addRow("", self._enabled)
