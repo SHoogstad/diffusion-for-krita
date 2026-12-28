@@ -2,6 +2,7 @@ import math
 from copy import copy
 from dataclasses import MISSING, Field, dataclass, field, fields, is_dataclass
 from enum import Enum
+from sys import maxsize
 from types import UnionType
 from typing import Any, get_args, get_origin
 
@@ -49,14 +50,29 @@ class LoraInput:
     name: str
     strength: float
     storage_id: str = ""  # Base64-encoded SHA256 hash
-    stop_step: int = 0  # sampling continues without the LoRA after this step, 0 = never stops
+    start_step: int = 1  # first sampling step which uses the LoRA
+    stop_step: int = 0  # last sampling step which uses the LoRA, 0 = never stops
 
     @staticmethod
     def from_dict(data: dict[str, Any]):
-        return LoraInput(data["name"], data["strength"], stop_step=data.get("stop_step", 0))
+        return LoraInput(
+            data["name"],
+            data["strength"],
+            start_step=data.get("start_step", 1),
+            stop_step=data.get("stop_step", 0),
+        )
+
+    @property
+    def steps(self):
+        """Steps which use the LoRA, counted from 0. None if it's not limited to some steps."""
+        if self.start_step <= 1 and self.stop_step <= 0:
+            return None
+        return range(max(self.start_step, 1) - 1, self.stop_step if self.stop_step > 0 else maxsize)
 
     def to_metadata(self):
         result: dict[str, Any] = {"name": self.name, "weight": self.strength}
+        if self.start_step > 1:
+            result["start_step"] = self.start_step
         if self.stop_step > 0:
             result["stop_step"] = self.stop_step
         return result

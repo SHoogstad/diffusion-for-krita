@@ -75,6 +75,8 @@ from .widget import (
 
 def _lora_info(lora: dict):
     strength = str(lora.get("weight", lora.get("strength", "?")))
+    if start_step := lora.get("start_step", 0):
+        strength += ", " + _("from step {step}", step=start_step)
     if stop_step := lora.get("stop_step", 0):
         strength += ", " + _("until step {step}", step=stop_step)
     return f"{lora.get('name')} ({strength})"

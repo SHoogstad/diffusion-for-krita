@@ -238,11 +238,12 @@ The style list shows each style's base model as an icon, and any LoRA you add mu
 | MiniMax-H3-Image, P-H3-Image | See [MiniMax-H3-Image](#minimax-h3-image) |
 | Ideogram 4.6 | See [Ideogram 4.6](#ideogram-46) |
 
-**<a name="lora-stop"></a>LoRA for the first steps only.** Set *Until step* next to a LoRA in the style, or write
-`<lora:name:0.8:stop=5>` in a prompt, and the LoRA is removed after that sampling step; the image is finished
-without it. The first steps decide the composition and poses, the later ones the style and details, so a low
-number keeps mostly the composition of the LoRA. Steps are counted from the start of the schedule: at 50%
-strength with 8 steps, steps 1 to 4 are skipped, and a LoRA which stops at step 4 or earlier isn't used.
+**<a name="lora-stop"></a>LoRA for some of the steps.** Set *From step* and *Until step* next to a LoRA in the
+style, or write `<lora:name:0.8:start=3:stop=5>` in a prompt, and only those sampling steps use the LoRA (here
+steps 3, 4 and 5). Both are optional. The first steps decide the composition and poses, the later ones the style
+and details: `stop=3` keeps mostly the composition of the LoRA, `start=4` mostly its style. Steps are counted
+from the start of the schedule: at 50% strength with 8 steps, steps 1 to 4 are skipped, and a LoRA which stops
+at step 4 or earlier isn't used.
 Custom graphs run their own samplers and use the LoRA for all steps.
 
 When you install the managed server you choose "workloads": the minimal set of models a base model needs.

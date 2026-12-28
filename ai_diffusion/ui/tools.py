@@ -250,7 +250,7 @@ class CharacterSheetDialog(QDialog):
         self._loras = QLineEdit(self)
         self._loras.setPlaceholderText("<lora:name:0.8>")
         self._loras.setToolTip(
-            _("Use <lora:name:0.8:stop=5> to remove the LoRA after sampling step 5.")
+            _("Use <lora:name:0.8:start=3:stop=5> to use the LoRA only for sampling steps 3 to 5.")
         )
         self._loras.textEdited.connect(partial(self._set, "loras"))
         self._reference = QComboBox(self)

@@ -74,6 +74,7 @@ from ..text import (
     pattern_comment,
     pattern_layer,
     pattern_lora,
+    pattern_lora_step,
     pattern_weight_expr,
     pattern_wildcard,
     select_on_cursor_pos,
@@ -529,11 +530,10 @@ class PromptHighlighter(QSyntaxHighlighter):
                 if m.group(2):
                     self.setFormat(m.start(2), m.end(2) - m.start(2), self._weight_fmt)
                     self.setFormat(m.end(2), 1, self._grey_fmt)
-                if m.group(3) is not None:
-                    keyword = m.start(3) - len("stop=")
-                    self.setFormat(keyword, 4, self._keyword_fmt)
-                    self.setFormat(m.start(3), m.end(3) - m.start(3), self._weight_fmt)
-                    self.setFormat(m.end(3), 1, self._grey_fmt)
+                for step in pattern_lora_step.finditer(text, m.start(3), m.end(3)):
+                    self.setFormat(step.start(1), len(step[1]), self._keyword_fmt)
+                    self.setFormat(step.start(2), len(step[2]), self._weight_fmt)
+                    self.setFormat(step.end(2), 1, self._grey_fmt)
 
         for m in pattern_layer.finditer(text):
             if m.start() < comment_start:

@@ -189,9 +189,7 @@ def load_checkpoint_with_lora(w: ComfyWorkflow, checkpoint: CheckpointInput, mod
         model = w.easy_cache(model, arch)
 
     for lora in checkpoint.loras:
-        model, clip = w.load_lora(
-            model, clip, lora.name, lora.strength, lora.strength, lora.stop_step
-        )
+        model, clip = w.load_lora(model, clip, lora.name, lora.strength, lora.strength, lora.steps)
 
     if arch is Arch.sd3:
         model = w.model_sampling_sd3(model)
@@ -448,7 +446,7 @@ class Region:
         if self.clip is None:
             self.clip = clip
             if len(self.loras) > 0:
-                hooks = w.create_hook_lora([(l.name, l.strength, l.stop_step) for l in self.loras])
+                hooks = w.create_hook_lora([(l.name, l.strength, l.steps) for l in self.loras])
                 self.clip = Clip(w.set_clip_hooks(clip.model, hooks), clip.arch)
         return self.clip
 
@@ -2158,9 +2156,9 @@ def prepare(
     i.models = style.get_models(models.checkpoints)
     i.models.loras = unique(i.models.loras + (loras or []), key=lambda l: l.name)
     _, style_steps = style.get_steps(is_live)
-    i.models.loras = _scale_lora_stops(i.models.loras, i.sampling, style_steps)
+    i.models.loras = _scale_lora_steps(i.models.loras, i.sampling, style_steps)
     for region in cond.regions:
-        region.loras = _scale_lora_stops(region.loras, i.sampling, style_steps)
+        region.loras = _scale_lora_steps(region.loras, i.sampling, style_steps)
     i.models.dynamic_caching = perf.dynamic_caching
     i.models.tiled_vae = perf.tiled_vae
     arch = i.models.version = resolve_arch(style, models)
@@ -2433,16 +2431,22 @@ def _collect_lora_triggers(loras: list[LoraInput], files: FileLibrary):
     return " " + result if result else ""
 
 
-def _scale_lora_stops(loras: list[LoraInput], sampling: SamplingInput, style_steps: int):
-    """A low strength can increase the number of steps (minimum steps), in which case LoRAs stop at
-    a later step to be removed at the same point."""
+def _scale_lora_steps(loras: list[LoraInput], sampling: SamplingInput, style_steps: int):
+    """A low strength can increase the number of steps (minimum steps), in which case LoRAs start
+    and stop at a later step, to be added and removed at the same point."""
     if sampling.total_steps == style_steps:
         return loras
     scale = sampling.total_steps / style_steps
-    return [
-        replace(l, stop_step=max(1, round(l.stop_step * scale))) if l.stop_step > 0 else l
-        for l in loras
-    ]
+
+    def scaled(lora: LoraInput):
+        start, stop = lora.start_step, lora.stop_step
+        return replace(
+            lora,
+            start_step=round((start - 1) * scale) + 1 if start > 1 else start,
+            stop_step=max(1, round(stop * scale)) if stop > 0 else stop,
+        )
+
+    return [scaled(l) for l in loras]
 
 
 def _check_server_has_loras(
