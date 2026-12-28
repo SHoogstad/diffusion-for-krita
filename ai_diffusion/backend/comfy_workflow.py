@@ -84,7 +84,7 @@ class ComfyWorkflow:
         self.sample_count = 0
         self.node_defs = node_defs or ComfyObjectInfo({})
         self._cache: dict[str, Output | Output2 | Output3 | Output4] = {}
-        self._lora_stops: dict[int, int] = {}  # LoRA node -> step after which it is removed
+        self._lora_steps: dict[int, range] = {}  # LoRA node -> steps which use it, if limited
         self._lora_free: dict[frozenset[int], dict[int, Output]] = {}  # see _without_loras
         self._run_mode: ComfyRunMode = run_mode
 
@@ -402,11 +402,12 @@ class ComfyWorkflow:
         steps: int,
     ) -> Output2:
         """Samples `sigmas`, which are the steps from `start` up to `steps` of the schedule. LoRAs
-        with a stop step are taken out of the model on the way: sampling is split at that step and
-        continues with a model (and region prompts) which doesn't have the LoRA."""
-        nodes = self._dependencies(*guidance[:3]) if self._lora_stops else set()
-        stops = {id: stop for id, stop in self._lora_stops.items() if id in nodes}
-        splits = sorted({stop for stop in stops.values() if start < stop < steps})
+        with a start or stop step are only in the model for part of the way: sampling is split at
+        those steps, and stages outside use a model (and region prompts) without the LoRA."""
+        nodes = self._dependencies(*guidance[:3]) if self._lora_steps else set()
+        ranges = {id: r for id, r in self._lora_steps.items() if id in nodes}
+        limits = {step for r in ranges.values() if r for step in (r.start, r.stop)}
+        splits = sorted(step for step in limits if start < step < steps)
         mask = self._noise_mask(latent) if splits else None
         is_differential = any(self.node(id).type == "DifferentialDiffusion" for id in nodes)
 
@@ -427,8 +428,8 @@ class ComfyWorkflow:
             if splits:
                 stage_latent = stage_mask(latent, begin, end)
 
-            stopped = frozenset(id for id, stop in stops.items() if stop <= begin)
-            stage = self._without_loras(guidance, stopped) if stopped else guidance
+            unused = frozenset(id for id, r in ranges.items() if begin not in r)
+            stage = self._without_loras(guidance, unused) if unused else guidance
             if result is None or mask is not None:
                 result = self.add(
                     "SamplerCustomAdvanced",
@@ -717,7 +718,13 @@ class ComfyWorkflow:
         )
 
     def load_lora(
-        self, model: Output, clip: Output, lora_name, strength_model, strength_clip, stop_step=0
+        self,
+        model: Output,
+        clip: Output,
+        lora_name,
+        strength_model,
+        strength_clip,
+        steps: range | None = None,
     ):
         model, clip = self.add(
             "LoraLoader",
@@ -728,8 +735,8 @@ class ComfyWorkflow:
             strength_model=strength_model,
             strength_clip=strength_clip,
         )
-        if stop_step > 0:
-            self._lora_stops[model.node] = stop_step
+        if steps is not None:
+            self._lora_steps[model.node] = steps
         return model, clip
 
     def load_insight_face(self):
@@ -1684,11 +1691,11 @@ class ComfyWorkflow:
             verbose=False,
         )
 
-    def create_hook_lora(self, loras: list[tuple[str, float, int]]):
+    def create_hook_lora(self, loras: list[tuple[str, float, range | None]]):
         key = "CreateHookLora" + str(loras)
         hooks = self._cache.get(key, None)
         if hooks is None:
-            for lora, strength, stop_step in loras:
+            for lora, strength, steps in loras:
                 hooks = self.add(
                     "CreateHookLora",
                     1,
@@ -1697,8 +1704,8 @@ class ComfyWorkflow:
                     strength_clip=strength,
                     prev_hooks=hooks,
                 )
-                if stop_step > 0:
-                    self._lora_stops[hooks.node] = stop_step
+                if steps is not None:
+                    self._lora_steps[hooks.node] = steps
             assert hooks is not None
             self._cache[key] = hooks
 

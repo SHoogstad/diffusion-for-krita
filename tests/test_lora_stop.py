@@ -1,4 +1,4 @@
-"""LoRAs which are removed after a number of sampling steps: sampling is split into stages."""
+"""LoRAs which are only used for some of the sampling steps: sampling is split into stages."""
 
 from pathlib import Path
 
@@ -171,6 +171,49 @@ def test_several_stops():
     assert third.input("positive") != third.input("negative")
 
 
+def test_start():
+    prompt = "a cat <lora:pose:0.8:start=3> <lora:light>"
+    w = create(WorkflowKind.generate, Extent(1024, 1024), prompt)
+    (first, first_loras), (second, second_loras) = stages(w)
+    assert first_loras == ["light"] and second_loras == ["light", "pose"]
+    assert split_steps(w) == [2]  # steps 1 and 2 don't use it
+    assert first.type == "SamplerCustomAdvanced" and second.type == "SamplerCustom"
+    assert second.input("latent_image") == first.output(0)
+    assert w.sample_count == 8
+
+
+def test_start_and_stop():
+    style_loras = [{"name": "light.safetensors", "strength": 1.0, "start_step": 4}]
+    prompt = "a cat <lora:pose:start=2:stop=5>"
+    w = create(WorkflowKind.generate, Extent(1024, 1024), prompt, style_loras)
+    assert [l for _, l in stages(w)] == [[], ["pose"], ["light", "pose"], ["light"]]
+    assert split_steps(w) == [1, 2, 2]
+
+
+def test_switch_loras():
+    prompt = "a cat <lora:pose:stop=3> <lora:light:start=4>"
+    w = create(WorkflowKind.generate, Extent(1024, 1024), prompt)
+    assert [l for _, l in stages(w)] == [["pose"], ["light"]]
+    assert split_steps(w) == [3]
+
+
+@pytest.mark.parametrize(
+    "start, expected",
+    [
+        (1, [["pose"]]),
+        (5, [["pose"]]),
+        (6, [[], ["pose"]]),
+        (8, [[], ["pose"]]),
+        (9, [[]]),
+    ],
+)
+def test_start_strength(start: int, expected):
+    # At 50% strength the first step which runs is step 5
+    prompt = f"a cat <lora:pose:start={start}>"
+    w = create(WorkflowKind.refine, Image.create(Extent(1024, 1024)), prompt, strength=0.5)
+    assert [l for _, l in stages(w)] == expected
+
+
 @pytest.mark.parametrize(
     "stop, expected",
     [
@@ -197,8 +240,11 @@ def test_minimum_steps():
     # Low strength increases the total steps, the LoRA is removed at the same noise level
     sampling = workflow.SamplingInput("euler", "simple", 1.0, total_steps=16, start_step=12)
     loras = [LoraInput("a", 1.0, stop_step=7), LoraInput("b", 1.0)]
-    scaled = workflow._scale_lora_stops(loras, sampling, 8)
+    scaled = workflow._scale_lora_steps(loras, sampling, 8)
     assert [l.stop_step for l in scaled] == [14, 0] and loras[0].stop_step == 7
+    assert [l.start_step for l in scaled] == [1, 1]
+    [scaled] = workflow._scale_lora_steps([LoraInput("a", 1.0, start_step=7)], sampling, 8)
+    assert scaled.steps is not None and scaled.steps.start == 12  # 6 of 8 steps without it
 
 
 @pytest.mark.parametrize("kind", [WorkflowKind.inpaint, WorkflowKind.refine_region])
@@ -259,6 +305,23 @@ def test_region_lora():
     assert "SetClipHooks" not in types and "CLIPTextEncode" in types
 
 
+def test_region_lora_start():
+    extent = Extent(1024, 1024)
+    bounds = Bounds(0, 0, 1024, 1024)
+    regions = [
+        RegionInput(Image.create(extent), bounds, "a forest"),
+        RegionInput(Image.create(extent), bounds, "a cat <lora:pose:start=4>"),
+    ]
+    w = create(WorkflowKind.generate, extent, "", regions=regions, cfg_scale=4.0)
+    first, second = [n for n, _ in stages(w)]
+    guider = w.node(first.inputs["guider"].node)  # type: ignore
+
+    def has_hooks(output):
+        return "CreateHookLora" in {w.node(id).type for id in w._dependencies(output)}
+
+    assert not has_hooks(guider.inputs["positive"]) and has_hooks(second.inputs["positive"])
+
+
 def test_tiles_share_the_model():
     image = Image.create(Extent(1024, 1024))
     prompt = "a cat <lora:pose:stop=6> <lora:light>"
@@ -273,3 +336,5 @@ def test_metadata():
     assert LoraInput("a", 0.5).to_metadata() == {"name": "a", "weight": 0.5}
     lora = LoraInput.from_dict({"name": "a", "strength": 0.5, "stop_step": 4, "enabled": True})
     assert lora.to_metadata() == {"name": "a", "weight": 0.5, "stop_step": 4}
+    lora = LoraInput.from_dict({"name": "a", "strength": 0.5, "start_step": 3})
+    assert lora.to_metadata() == {"name": "a", "weight": 0.5, "start_step": 3}

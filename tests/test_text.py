@@ -179,6 +179,21 @@ def test_extract_loras_stop():
             extract_loras(f"a ship <lora:zap:0.5:stop={bad}>", loras)
 
 
+def test_extract_loras_start():
+    loras = FileCollection()
+    id = loras.add(File.remote("zap.safetensors")).id
+
+    both = LoraInput(id, 0.5, start_step=3, stop_step=5)
+    assert extract_loras("<lora:zap:0.5:start=3:stop=5>", loras) == ("", [both])
+    assert extract_loras("<lora:zap:0.5:stop=5:start=3>", loras) == ("", [both])
+    assert extract_loras("<lora:zap:START=2>", loras) == ("", [LoraInput(id, 1.0, start_step=2)])
+    for bad in ("0", "-1", "2.5", "x", ""):
+        with pytest.raises(ValueError, match="Invalid LoRA start step"):
+            extract_loras(f"a ship <lora:zap:0.5:start={bad}>", loras)
+    with pytest.raises(ValueError, match="stops before it starts"):
+        extract_loras("<lora:zap:start=5:stop=4>", loras)
+
+
 def test_extract_loras_meta():
     loras = FileCollection()
     lora = loras.add(File.remote("zap.safetensors"))
@@ -412,6 +427,8 @@ class TestEditAttention:
         assert edit_attention("<lora:a:0.8:stop=5>", positive=True) == "<lora:a:0.9:stop=5>"
         assert edit_attention("<lora:a:0.8:stop=5>", positive=False) == "<lora:a:0.7:stop=5>"
         assert edit_attention("<lora:a:stop=5>", positive=False) == "<lora:a:0.9:stop=5>"
+        text = "<lora:a:0.8:start=3:stop=5>"
+        assert edit_attention(text, positive=True) == "<lora:a:0.9:start=3:stop=5>"
 
     def test_angle_bracket(self):
         assert edit_attention("<bar:1.0>", positive=True) == "<bar:1.1>"
