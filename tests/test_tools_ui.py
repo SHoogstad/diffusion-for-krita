@@ -114,6 +114,40 @@ d._name.textEdited.emit("Stella")
 assert [c.name for c in model.characters] == ["Gina", "Stella"]
 d.close()
 
+# "@" completes the names of characters
+from ai_diffusion.ui.widget import TextPromptWidget
+
+model.characters.add("Gina 2", "(old) design")
+model.characters.add("Big Regina")
+model.characters.add("Hidden").enabled = False
+
+def type_text(widget, text):
+    widget.text = ""
+    for char in text:
+        widget.insertPlainText(char)
+    completer = widget._completer
+    if not completer.is_active:
+        return []
+    rows = completer._completer.completionModel()
+    return [rows.index(i, 0).data() for i in range(rows.rowCount())]
+
+w = TextPromptWidget()
+w.show()
+assert type_text(w, "a photo of @") == ["Gina", "Stella", "Gina 2", "Big Regina"]
+assert type_text(w, "@gin") == ["Gina", "Gina 2", "Big Regina"]
+assert type_text(w, "@big re") == ["Big Regina"]
+assert type_text(w, "@gina 2") == []  # complete
+assert type_text(w, "@hid") == []
+assert type_text(w, "mail@gin") == []
+assert type_text(w, "@Gina walks") == []
+type_text(w, "\U0001f600 a, @big r")
+w._completer._completer.activated[str].emit("Big Regina")
+assert w.text == "\U0001f600 a, @Big Regina", w.text
+assert w.textCursor().atEnd() and not w._completer.is_active
+w.is_negative = True  # not used in the negative prompt
+assert type_text(w, "@gin") == []
+w.close()
+
 c = ComicPanelsDialog(model)
 c._layout.setCurrentIndex(3)  # 2 x 2
 c._panel_prompts.setPlainText("one\ntwo")

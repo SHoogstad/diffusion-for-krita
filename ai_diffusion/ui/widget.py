@@ -605,7 +605,7 @@ class TextPromptWidget(QPlainTextEdit):
         self.setTabChangesFocus(True)
         self.setFrameStyle(QFrame.Shape.NoFrame)
 
-        self._completer = PromptAutoComplete(self)
+        self._completer = PromptAutoComplete(self, complete_characters=not is_negative)
         self.textChanged.connect(self.notify_text_changed)
 
         self._highlighter = PromptHighlighter(self.document())
@@ -709,6 +709,7 @@ class TextPromptWidget(QPlainTextEdit):
     @is_negative.setter
     def is_negative(self, value: bool):
         self._is_negative = value
+        self._completer.complete_characters = not value  # only used in the positive prompt
         if not value:
             self.setPlaceholderText(_("Describe the content you want to see, or leave empty."))
         else:

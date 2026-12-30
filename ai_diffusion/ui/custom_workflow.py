@@ -319,6 +319,7 @@ class PromptParamWidget(TextPromptWidget):
         )
         assert isinstance(param.default, str)
         self.param = param
+        self._completer.complete_characters = False  # not replaced in workflow parameters
 
         base = self.palette().color(QPalette.ColorRole.Base)
         if param.kind is ParamKind.prompt_negative:

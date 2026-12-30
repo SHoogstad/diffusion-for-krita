@@ -1,9 +1,12 @@
 import csv
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
 from typing import ClassVar, cast
 
 from ..files import FileFilter
+from ..model.characters import Character
 from ..model.root import root
 from ..qt.QtCore import QAbstractProxyModel, QRect, QSize, QStringListModel, Qt
 from ..qt.QtGui import QColor, QFont, QFontMetrics, QPalette, QPen, QTextCursor
@@ -37,6 +40,30 @@ class TagListModel(QStringListModel):
     def setTags(self, tags):
         self.tags = tags
         super().setStringList([tag.tag for tag in tags])
+
+
+def character_query(text: str) -> str | None:
+    """The part of a character's name typed after "@" at the end of `text`, None if there is no "@".
+    Names can have spaces and punctuation, so this goes back to the last "@" on the line."""
+    match = re.search(r"(?<!\w)@([^@\n]*)$", text)
+    return match[1] if match else None
+
+
+def match_characters(characters: Iterable[Character], query: str) -> list[Character]:
+    """Characters with `query` in their name, those which start with it first. Empty if the only
+    match is already written out, there is nothing left to complete."""
+    query = query.lower()
+    result = [c for c in characters if query in c.name.strip().lower()]
+    if len(result) == 1 and result[0].name.strip().lower() == query:
+        return []
+    return sorted(result, key=lambda c: not c.name.strip().lower().startswith(query))
+
+
+def _character_item(character: Character):
+    description = " ".join(character.description.split())
+    if len(description) > 40:
+        description = description[:39].rstrip() + "…"
+    return TagItem(character.name.strip(), TagType.character, 0, description)
 
 
 def cursor_position(text: str, cursor: QTextCursor):
@@ -137,7 +164,7 @@ _tag_files = None
 
 
 class PromptAutoComplete:
-    def __init__(self, widget: QPlainTextEdit):
+    def __init__(self, widget: QPlainTextEdit, complete_characters=True):
         self._widget = widget
         self._completer = QCompleter()
         self._completer.activated.connect(self._insert_completion)
@@ -149,6 +176,10 @@ class PromptAutoComplete:
         self._item_delegate = ensure(self._popup.itemDelegate())
         self._completion_prefix = ""
         self._completion_suffix = ""
+
+        self.complete_characters = complete_characters
+        self._character_model = TagListModel([])
+        self._character_mode = False
 
         self._lora_model = FileFilter(root.files.loras)
         self._lora_model.available_only = True
@@ -207,7 +238,27 @@ class PromptAutoComplete:
             pos -= 1
         return text[pos:start]
 
+    def _find_characters(self):
+        """Matches for an "@Name" at the cursor, and the part of the name typed so far."""
+        if self.complete_characters:
+            text = self._widget.toPlainText()
+            query = character_query(text[: cursor_position(text, self._widget.textCursor())])
+            if query is not None:
+                return match_characters(root.active_model.characters.active, query), query
+        return [], ""
+
     def check_completion(self):
+        characters, query = self._find_characters()
+        self._character_mode = len(characters) > 0
+        if self._character_mode:
+            self._character_model.setTags([_character_item(c) for c in characters])
+            self._completer.setModel(self._character_model)
+            self._popup.setItemDelegate(TagCompleterDelegate())
+            self._completion_prefix = query
+            self._completion_suffix = ""
+            self._show_popup(query)
+            return
+
         prefix = self._current_text()
         name = prefix.removeprefix("<lora:")
         lora_mode = len(prefix) > len(name)
@@ -239,7 +290,10 @@ class PromptAutoComplete:
             else:
                 self._popup.hide()
                 return
-        self._completer.setCompletionPrefix(name)
+        self._show_popup(name)
+
+    def _show_popup(self, prefix: str):
+        self._completer.setCompletionPrefix(prefix)
         rect = self._widget.cursorRect()
         self._popup.setCurrentIndex(ensure(self._completer.completionModel()).index(0, 0))
         scrollbar = ensure(self._popup.verticalScrollBar())
@@ -249,7 +303,9 @@ class PromptAutoComplete:
     def _insert_completion(self, completion):
         triggers = ""
         prefix = self._current_text()
-        if prefix.startswith("<lora:"):
+        if self._character_mode:
+            pass  # the name as it is, mentions are replaced before prompt weights are read
+        elif prefix.startswith("<lora:"):
             if file := root.files.loras.find(f"{completion}.safetensors"):
                 triggers = " " + file.meta("lora_triggers", "")
         elif prefix.startswith("<layer:"):
