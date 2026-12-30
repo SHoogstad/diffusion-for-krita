@@ -461,7 +461,7 @@ The wrench button next to *Add Region* opens the tools menu.
   records them) and favorites. *Add this prompt to favorites* keeps a prompt for good.
 * **Character sheet**: entries with a name, a description, LoRAs (`<lora:name:0.8>`) and a reference layer.
   Write `@Name` in any prompt (main, region or inpaint) and it is replaced by the name and description,
-  with the LoRAs and the reference layer as a reference picture. Entries marked *Add to every prompt* (eg. a
+  with the LoRAs and the reference layer as a reference picture. Typing `@` lists your characters. Entries marked *Add to every prompt* (eg. a
   style or setting) go into every prompt of the document. The characters are shared by all documents and kept
   in `characters.json` in the settings folder. The reference layer and the switches belong to the document,
   which also keeps a copy of the characters it uses, so you can open it on another computer. Characters from

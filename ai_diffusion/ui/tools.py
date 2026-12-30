@@ -13,7 +13,7 @@ from ..model.characters import Character, CharacterSheet
 from ..model.model import DocumentModel, Error, ErrorKind
 from ..model.prompt_enhance import DescribeMode
 from ..model.root import root
-from ..qt.QtCore import QSize
+from ..qt.QtCore import QSize, Qt
 from ..qt.QtWidgets import (
     QActionGroup,
     QCheckBox,
@@ -21,6 +21,7 @@ from ..qt.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -38,6 +39,7 @@ from ..qt.QtWidgets import (
 from ..settings import settings
 from ..util import ensure
 from . import theme
+from .widget import TextPromptWidget
 
 if TYPE_CHECKING:
     from .region import RegionPromptWidget
@@ -414,7 +416,9 @@ class ComicPanelsDialog(QDialog):
             _("eg. comic page, black and white manga, screentones")
         )
         self._page_prompt.setText(model.regions.positive)
-        self._panel_prompts = QPlainTextEdit(self)
+        self._panel_prompts = TextPromptWidget(line_count=8, parent=self)
+        self._panel_prompts.setFrameStyle(QFrame.Shape.StyledPanel)
+        self._panel_prompts.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self._panel_prompts.setPlaceholderText(
             _("One line per panel, eg.\n@Gina enters the gym\nclose-up of @Gina, surprised")
         )
